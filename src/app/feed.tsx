@@ -47,6 +47,8 @@ import {
   addBattleEntry,
   describeBattleStatus,
   getBattleStatus,
+  getBattleStandings,
+  getBattleWinners,
   getMineData,
   getSharedBattles,
   setBattlePinned,
@@ -1333,6 +1335,68 @@ function CreatedBattleCard({
         <Text style={styles.battleMetaText}>{describeBattleStatus(battle)}</Text>
       </View>
       {battle.rules ? <Text style={styles.battleMetaText}>{battle.rules}</Text> : null}
+      {getBattleStatus(battle) === 'ended' && <BattleResults entries={battle.entries ?? []} />}
+    </View>
+  );
+}
+
+const PLACE_MEDALS = ['🥇', '🥈', '🥉'];
+
+function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
+  const styles = useThemedStyles(baseStyles);
+  const winners = getBattleWinners(entries);
+  const podium = getBattleStandings(entries).filter((standing) => standing.place <= 3);
+  const cheers = (votes: number) => `${votes} ${votes === 1 ? 'cheer' : 'cheers'}`;
+
+  if (entries.length === 0) {
+    return (
+      <View style={styles.resultsSection}>
+        <Text style={styles.resultsEmptyText}>Nobody submitted an entry, so there is no winner.</Text>
+      </View>
+    );
+  }
+
+  if (winners.length === 0) {
+    return (
+      <View style={styles.resultsSection}>
+        <Text style={styles.resultsEmptyText}>Nobody voted, so there is no winner.</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.resultsSection} accessibilityLabel="Battle results">
+      <Text style={styles.resultsHeading}>
+        {winners.length > 1 ? '🏆 Shared win' : '🏆 Winner'}
+      </Text>
+      {winners.map((winner) => (
+        <View key={winner.id} style={styles.winnerCard}>
+          <BattleMedia source={winner.mediaUrl} mediaType={winner.mediaType} style={styles.winnerMedia} />
+          <View style={styles.winnerInfo}>
+            <Text numberOfLines={1} style={styles.winnerName}>
+              {winner.creator}
+              {winner.isMine ? ' (you)' : ''}
+            </Text>
+            <Text style={styles.winnerVotes}>♥ {cheers(winner.votes)}</Text>
+          </View>
+        </View>
+      ))}
+      {podium.length > winners.length && (
+        <View style={styles.podiumList}>
+          {podium
+            .filter((standing) => standing.place > 1)
+            .map(({ entry, place }) => (
+              <View key={entry.id} style={styles.podiumRow}>
+                <Text style={styles.podiumPlace}>{PLACE_MEDALS[place - 1] ?? `${place}.`}</Text>
+                <Text numberOfLines={1} style={styles.podiumName}>
+                  {entry.creator}
+                  {entry.isMine ? ' (you)' : ''}
+                </Text>
+                <Text style={styles.podiumVotes}>{cheers(entry.votes)}</Text>
+              </View>
+            ))}
+        </View>
+      )}
     </View>
   );
 }
@@ -3134,6 +3198,70 @@ const baseStyles = StyleSheet.create({
     height: 170,
     marginTop: 12,
     borderRadius: 16,
+  },
+  resultsSection: {
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 18,
+    backgroundColor: '#2A2118',
+  },
+  resultsHeading: {
+    marginBottom: 10,
+    color: '#FFAA45',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  resultsEmptyText: {
+    color: '#AAA39A',
+    fontSize: 13,
+  },
+  winnerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 8,
+  },
+  winnerMedia: {
+    width: 64,
+    height: 64,
+    borderRadius: 12,
+  },
+  winnerInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  winnerName: {
+    color: '#F3F0EB',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  winnerVotes: {
+    color: '#F5A047',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  podiumList: {
+    marginTop: 4,
+    gap: 6,
+  },
+  podiumRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  podiumPlace: {
+    width: 24,
+    fontSize: 15,
+    textAlign: 'center',
+  },
+  podiumName: {
+    flex: 1,
+    color: '#D2CCC4',
+    fontSize: 13,
+  },
+  podiumVotes: {
+    color: '#AAA39A',
+    fontSize: 12,
   },
   entriesSection: {
     marginTop: 14,
