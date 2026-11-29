@@ -540,6 +540,32 @@ export async function toggleBattleEntryVote(entryId: string, voted: boolean) {
   }
 }
 
+export type BattleStanding = {
+  entry: UserBattleEntry;
+  /** 1 for the winner(s). Equal votes share a place: 1, 1, 3, ... */
+  place: number;
+};
+
+/**
+ * Ranks battle entries by votes. Entries with the same number of votes share a place,
+ * so a tie for first place gives several winners. Players are never ranked by who
+ * submitted first: early entries must not win ties.
+ */
+export function getBattleStandings(entries: UserBattleEntry[] = []): BattleStanding[] {
+  const sorted = [...entries].sort((a, b) => b.votes - a.votes);
+  return sorted.map((entry) => ({
+    entry,
+    place: 1 + sorted.filter((other) => other.votes > entry.votes).length,
+  }));
+}
+
+/** Entries that won the battle. Empty when there are no entries or nobody got a vote. */
+export function getBattleWinners(entries: UserBattleEntry[] = []): UserBattleEntry[] {
+  return getBattleStandings(entries)
+    .filter((standing) => standing.place === 1 && standing.entry.votes > 0)
+    .map((standing) => standing.entry);
+}
+
 function categoryIcon(category: string) {
   const icons: Record<string, string> = {
     Sport: '🏀',
