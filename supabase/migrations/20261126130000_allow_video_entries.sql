@@ -16,7 +16,6 @@ set
     'image/png',
     'image/webp',
     'image/heic',
-    'image/heif',
     'image/gif',
     'video/mp4',
     'video/quicktime',
