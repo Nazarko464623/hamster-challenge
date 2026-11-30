@@ -1,18 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { BattleMediaType } from '@/components/battle-media';
+import { isNetworkUnavailableError } from '@/lib/network-errors';
 import { supabase } from '@/lib/supabase';
 
 /**
  * Battle lifecycle (SCRUM-34):
  * - open:   players join and submit entries; voting is not available yet
- * - active: entries are closed, everyone votes (second half of the battle time)
+ * - active: entries are closed, everyone votes for 24 hours
  * - ended:  voting is closed, the winner is decided
  *
- * The first half of the battle duration is for entries, the second half for voting.
- * Example: a 4-day battle has 2 days of entries, then 2 days of voting.
+ * The configured duration is for entries. Voting starts at endsAt and lasts 24 hours.
  */
 export type BattleStatus = 'open' | 'active' | 'ended';
+export type BattleVoteType = 'like' | 'dislike';
 
 export const BATTLE_STATUS_LABELS: Record<BattleStatus, string> = {
   open: 'Open',
@@ -27,14 +28,16 @@ function parseTime(value?: string) {
   return Number.isFinite(time) ? time : null;
 }
 
-/** Moment when entries close and voting starts (middle of the battle). */
+/** Moment when entries close and voting starts. */
 export function getVotingStartsAt(battle: BattleTiming): number | null {
-  const createdAt = parseTime(battle.createdAt);
   const endsAt = parseTime(battle.endsAt);
-  if (createdAt === null || endsAt === null || endsAt <= createdAt) {
-    return null;
-  }
-  return createdAt + (endsAt - createdAt) / 2;
+  return endsAt;
+}
+
+/** Moment when the 24-hour voting period ends. */
+export function getVotingEndsAt(battle: BattleTiming): number | null {
+  const startsAt = getVotingStartsAt(battle);
+  return startsAt === null ? null : startsAt + 24 * 60 * 60 * 1000;
 }
 
 /** Status of a battle at a given moment, worked out from its dates. */
@@ -44,17 +47,17 @@ export function getBattleStatus(battle: BattleTiming, now = Date.now()): BattleS
     // Battles without dates (old local data, demo cards) stay open.
     return 'open';
   }
-  if (now >= endsAt) {
+  if (now >= endsAt + 24 * 60 * 60 * 1000) {
     return 'ended';
   }
-  const votingStartsAt = getVotingStartsAt(battle);
-  return votingStartsAt !== null && now >= votingStartsAt ? 'active' : 'open';
+  return now >= endsAt ? 'active' : 'open';
 }
 
 /** Time left until the current stage changes, e.g. "1d 4h", "5h 11m", "12m". */
 export function getBattleTimeLeft(battle: BattleTiming, now = Date.now()): string | null {
   const status = getBattleStatus(battle, now);
-  const target = status === 'open' ? getVotingStartsAt(battle) : status === 'active' ? parseTime(battle.endsAt) : null;
+  const target =
+    status === 'open' ? getVotingStartsAt(battle) : status === 'active' ? getVotingEndsAt(battle) : null;
   if (target === null) {
     return null;
   }
@@ -117,8 +120,10 @@ export type UserBattleEntry = {
   isMine?: boolean;
   mediaUrl: string;
   mediaType: BattleMediaType;
-  votes: number;
-  votedByMe: boolean;
+  likes: number;
+  dislikes: number;
+  score: number;
+  myVote: BattleVoteType | null;
 };
 
 type MineData = {
@@ -126,8 +131,27 @@ type MineData = {
   createdBattles: UserBattle[];
 };
 
-const storagePrefix = 'hamster-battle:mine:';
-const localBattlesKey = 'hamster-battle:local-battles';
+const legacyStoragePrefix = 'hamster-battle:mine:';
+const legacyLocalBattlesKey = 'hamster-battle:local-battles';
+const storagePrefix = 'hamster-battle:mine:v2:';
+const localBattlesKey = 'hamster-battle:local-battles:v2';
+let legacyCacheCleanup: Promise<void> | null = null;
+
+function clearLegacyBattleCache() {
+  if (!legacyCacheCleanup) {
+    legacyCacheCleanup = AsyncStorage.getAllKeys().then(async (keys) => {
+      const staleKeys = keys.filter(
+        (key) =>
+          (key.startsWith(legacyStoragePrefix) && !key.startsWith(storagePrefix)) ||
+          key === legacyLocalBattlesKey
+      );
+      if (staleKeys.length > 0) {
+        await AsyncStorage.multiRemove(staleKeys);
+      }
+    });
+  }
+  return legacyCacheCleanup;
+}
 
 function storageKey(user: string) {
   return `${storagePrefix}${encodeURIComponent(user.trim().toLowerCase() || 'player')}`;
@@ -148,8 +172,10 @@ export async function addBattleEntry(
       isMine: true,
       mediaUrl: artworkUri,
       mediaType,
-      votes: 0,
-      votedByMe: false,
+      likes: 0,
+      dislikes: 0,
+      score: 0,
+      myVote: null,
     };
   }
 
@@ -185,8 +211,10 @@ export async function addBattleEntry(
         isMine: true,
         mediaUrl: artworkUri,
         mediaType,
-        votes: 0,
-        votedByMe: false,
+        likes: 0,
+        dislikes: 0,
+        score: 0,
+        myVote: null,
       };
     }
     throw uploadError;
@@ -212,8 +240,10 @@ export async function addBattleEntry(
         isMine: true,
         mediaUrl: artworkUri,
         mediaType,
-        votes: 0,
-        votedByMe: false,
+        likes: 0,
+        dislikes: 0,
+        score: 0,
+        myVote: null,
       };
     }
     throw entryError;
@@ -225,8 +255,10 @@ export async function addBattleEntry(
     isMine: true,
     mediaUrl: artworkUrl,
     mediaType,
-    votes: 0,
-    votedByMe: false,
+    likes: 0,
+    dislikes: 0,
+    score: 0,
+    myVote: null,
   };
 }
 
@@ -239,6 +271,7 @@ function isSupabaseSetupError(error: { code?: string; message?: string }) {
 }
 
 async function readMineData(user: string): Promise<MineData> {
+  await clearLegacyBattleCache();
   try {
     const value = await AsyncStorage.getItem(storageKey(user));
     if (!value) {
@@ -256,10 +289,12 @@ async function readMineData(user: string): Promise<MineData> {
 }
 
 async function writeMineData(user: string, data: MineData) {
+  await clearLegacyBattleCache();
   await AsyncStorage.setItem(storageKey(user), JSON.stringify(data));
 }
 
 async function readLocalBattles(): Promise<UserBattle[]> {
+  await clearLegacyBattleCache();
   try {
     const value = await AsyncStorage.getItem(localBattlesKey);
     if (!value) {
@@ -388,7 +423,7 @@ export async function createBattleWithEntry(input: CreateBattleInput): Promise<U
       duration_days: durationDays,
       ends_at: endsAt,
     })
-    .select('id, created_at')
+    .select('id, created_at, ends_at')
     .single();
   if (battleError) {
     throw battleError;
@@ -425,8 +460,10 @@ export async function createBattleWithEntry(input: CreateBattleInput): Promise<U
         isMine: true,
         mediaUrl: artworkUrlData.publicUrl,
         mediaType: input.mediaType,
-        votes: 0,
-        votedByMe: false,
+        likes: 0,
+        dislikes: 0,
+        score: 0,
+        myVote: null,
       },
     ],
     joined: true,
@@ -435,7 +472,7 @@ export async function createBattleWithEntry(input: CreateBattleInput): Promise<U
     rank: 0,
     status: 'open',
     createdAt: battleData.created_at,
-    endsAt,
+    endsAt: battleData.ends_at,
   };
 }
 
@@ -446,11 +483,13 @@ export async function getSharedBattles(): Promise<UserBattle[]> {
   const { data, error } = await supabase
     .from('battles')
     .select(
-      'id, title, category, custom_category, duration_days, created_at, ends_at, owner_id, owner:profiles(nickname), battle_entries(id, creator_id, artwork_url, media_type, creator:profiles(nickname), battle_entry_votes(count))'
+      'id, title, category, custom_category, duration_days, created_at, ends_at, owner_id, owner:profiles(nickname), battle_entries(id, creator_id, artwork_url, media_type, creator:profiles!battle_entries_creator_id_fkey(nickname), battle_entry_votes(vote_type))'
     )
     .order('created_at', { ascending: false });
   if (error) {
-    if (error.code !== 'PGRST205') {
+    if (isNetworkUnavailableError(error)) {
+      console.info('Unable to refresh shared battles while the device is offline.');
+    } else if (error.code !== 'PGRST205') {
       console.error('Failed to load shared battles:', error);
     }
     return localBattles;
@@ -459,18 +498,18 @@ export async function getSharedBattles(): Promise<UserBattle[]> {
   const remoteEntryIds = (data ?? []).flatMap((battle) =>
     (Array.isArray(battle.battle_entries) ? battle.battle_entries : []).map((entry) => entry.id)
   );
-  const votedEntryIds = new Set<string>();
+  const myVotes = new Map<string, BattleVoteType>();
   if (userId && remoteEntryIds.length > 0) {
     const { data: votes, error: votesError } = await supabase
       .from('battle_entry_votes')
-      .select('entry_id')
+      .select('entry_id, vote_type')
       .eq('voter_id', userId)
       .in('entry_id', remoteEntryIds);
     if (votesError) {
       console.error('Failed to load battle entry votes:', votesError);
     } else {
       for (const vote of votes ?? []) {
-        votedEntryIds.add(vote.entry_id);
+        myVotes.set(vote.entry_id, vote.vote_type);
       }
     }
   }
@@ -480,17 +519,19 @@ export async function getSharedBattles(): Promise<UserBattle[]> {
     const entries = Array.isArray(battle.battle_entries) ? battle.battle_entries : [];
     const mappedEntries: UserBattleEntry[] = entries.map((entry) => {
       const creator = Array.isArray(entry.creator) ? entry.creator[0] : entry.creator;
-      const voteRelation = Array.isArray(entry.battle_entry_votes)
-        ? entry.battle_entry_votes[0]
-        : entry.battle_entry_votes;
+      const votes = Array.isArray(entry.battle_entry_votes) ? entry.battle_entry_votes : [];
+      const likes = votes.filter((vote) => vote.vote_type === 'like').length;
+      const dislikes = votes.filter((vote) => vote.vote_type === 'dislike').length;
       return {
         id: entry.id,
         creator: creator?.nickname ?? 'Player',
         isMine: entry.creator_id === userId,
         mediaUrl: entry.artwork_url,
         mediaType: entry.media_type === 'video' ? 'video' : 'image',
-        votes: Number(voteRelation?.count ?? 0),
-        votedByMe: votedEntryIds.has(entry.id),
+        likes,
+        dislikes,
+        score: likes - dislikes,
+        myVote: myVotes.get(entry.id) ?? null,
       };
     });
     const durationDays = Number(battle.duration_days);
@@ -518,23 +559,29 @@ export async function getSharedBattles(): Promise<UserBattle[]> {
   return [...remoteBattles, ...localBattles.filter((battle) => !remoteIds.has(battle.id))];
 }
 
-export async function toggleBattleEntryVote(entryId: string, voted: boolean) {
+export async function setBattleEntryVote(entryId: string, vote: BattleVoteType | null) {
   const { data: sessionData } = await supabase.auth.getSession();
   const user = sessionData.session?.user;
   if (!user) {
     throw new Error('Sign in to vote on battle entries.');
   }
 
-  const result = voted
+  const result = vote
     ? await supabase
         .from('battle_entry_votes')
-        .delete()
-        .eq('entry_id', entryId)
-        .eq('voter_id', user.id)
-    : await supabase.from('battle_entry_votes').insert({
-        entry_id: entryId,
-        voter_id: user.id,
-      });
+        .upsert(
+          {
+            entry_id: entryId,
+            voter_id: user.id,
+            vote_type: vote,
+          },
+          { onConflict: 'entry_id,voter_id' }
+        )
+    : await supabase
+          .from('battle_entry_votes')
+          .delete()
+          .eq('entry_id', entryId)
+          .eq('voter_id', user.id);
   if (result.error) {
     throw result.error;
   }
@@ -542,27 +589,30 @@ export async function toggleBattleEntryVote(entryId: string, voted: boolean) {
 
 export type BattleStanding = {
   entry: UserBattleEntry;
-  /** 1 for the winner(s). Equal votes share a place: 1, 1, 3, ... */
+  /** 1 for the winner(s). Equal scores share a place: 1, 1, 3, ... */
   place: number;
 };
 
 /**
- * Ranks battle entries by votes. Entries with the same number of votes share a place,
+ * Ranks battle entries by net likes. Entries with the same score share a place,
  * so a tie for first place gives several winners. Players are never ranked by who
  * submitted first: early entries must not win ties.
  */
 export function getBattleStandings(entries: UserBattleEntry[] = []): BattleStanding[] {
-  const sorted = [...entries].sort((a, b) => b.votes - a.votes);
+  const sorted = [...entries].sort((a, b) => b.score - a.score);
   return sorted.map((entry) => ({
     entry,
-    place: 1 + sorted.filter((other) => other.votes > entry.votes).length,
+    place: 1 + sorted.filter((other) => other.score > entry.score).length,
   }));
 }
 
-/** Entries that won the battle. Empty when there are no entries or nobody got a vote. */
+/** Entries that won the battle. Empty when there are no entries or no votes were cast. */
 export function getBattleWinners(entries: UserBattleEntry[] = []): UserBattleEntry[] {
   return getBattleStandings(entries)
-    .filter((standing) => standing.place === 1 && standing.entry.votes > 0)
+    .filter(
+      (standing) =>
+        standing.place === 1 && standing.entry.likes + standing.entry.dislikes > 0
+    )
     .map((standing) => standing.entry);
 }
 

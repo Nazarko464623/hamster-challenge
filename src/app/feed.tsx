@@ -1,5 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import * as ImagePicker from 'expo-image-picker';
+import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -25,7 +26,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Path } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 
 import { PlayerSettings } from '@/components/player-settings';
 import {
@@ -52,11 +53,18 @@ import {
   getMineData,
   getSharedBattles,
   setBattlePinned,
-  toggleBattleEntryVote,
+  setBattleEntryVote,
+  type BattleVoteType,
   type BattleStatus as BattleStage,
   type UserBattle,
   type UserBattleEntry,
 } from '@/lib/battles';
+import {
+  getActiveLeaderboard,
+  getPlayerBattleStats,
+  touchPlayerActivity,
+  type PlayerBattleStats,
+} from '@/lib/player-battle-stats';
 import {
   getDirectMessages,
   getMessagingSnapshot,
@@ -99,74 +107,6 @@ type BattleCategory = 'All' | 'Sports' | 'Art' | 'Photo';
 
 const battleCategories: BattleCategory[] = ['All', 'Sports', 'Art', 'Photo'];
 
-const liveBattles = [
-  {
-    id: 'jump-rope-live',
-    category: 'Sports',
-    icon: '🏀',
-    title: '30-second jump rope',
-    time: '5h 11m',
-    players: 87,
-    score: 156,
-    rank: 1,
-  },
-  {
-    id: 'pixel-level-live',
-    category: 'Gaming',
-    icon: '🎮',
-    title: 'Daily: a pixel level in 60 seconds',
-    time: '20h 59m',
-    players: 313,
-    score: 77,
-    rank: 1,
-  },
-  {
-    id: 'photo-live',
-    category: 'Photo',
-    icon: '📷',
-    title: 'Golden hour challenge',
-    time: '1d 4h',
-    players: 42,
-    score: 42,
-    rank: 3,
-  },
-  {
-    id: 'pixel-art-live',
-    category: 'Art',
-    icon: '🎨',
-    title: 'Daily pixel art challenge',
-    time: '8h 24m',
-    players: 64,
-    score: 28,
-    rank: 5,
-  },
-] as const;
-
-const endedGames = [
-  {
-    id: 'lava-jump-ended',
-    author: 'volod_hoops',
-    time: '10m ago',
-    challenge: 'Daily: a pixel level in 60 sec',
-    title: 'Lava jump, level 1',
-    votes: 77,
-    comments: 0,
-    artwork: '🎮',
-    artworkColor: '#252525',
-  },
-  {
-    id: 'jump-rope-ended',
-    author: 'volod_hoops',
-    time: '20m ago',
-    challenge: '30-second jump rope',
-    title: '30-second jump rope',
-    votes: 156,
-    comments: 3,
-    artwork: '🏀',
-    artworkColor: '#332416',
-  },
-] as const;
-
 export default function FeedScreen() {
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
@@ -175,7 +115,6 @@ export default function FeedScreen() {
   const [pinnedBattleIds, setPinnedBattleIds] = useState<string[]>([]);
   const [createdBattles, setCreatedBattles] = useState<UserBattle[]>([]);
   const [sharedBattles, setSharedBattles] = useState<UserBattle[]>([]);
-  const [debugEndedBattleIds, setDebugEndedBattleIds] = useState<string[]>([]);
   const [showSettings, setShowSettings] = useState(false);
   const [savedDisplayName, setSavedDisplayName] = useState<string | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
@@ -217,6 +156,9 @@ export default function FeedScreen() {
 
         if (active && sessionUser?.id) {
           setCurrentUserId(sessionUser.id);
+          void touchPlayerActivity().catch((error) => {
+            console.error('Failed to update profile activity:', error);
+          });
         }
 
         const [savedTags, localAvatarState] = await Promise.all([
@@ -400,19 +342,22 @@ export default function FeedScreen() {
     return entry;
   };
 
-  const handleToggleEntryVote = async (entry: UserBattleEntry) => {
-    await toggleBattleEntryVote(entry.id, entry.votedByMe);
+  const handleSetEntryVote = async (entry: UserBattleEntry, vote: BattleVoteType) => {
+    const nextVote = entry.myVote === vote ? null : vote;
+    await setBattleEntryVote(entry.id, nextVote);
     const updateEntries = (battle: UserBattle): UserBattle => ({
       ...battle,
-      entries: battle.entries?.map((item) =>
-        item.id === entry.id
-          ? {
-              ...item,
-              votedByMe: !item.votedByMe,
-              votes: item.votes + (item.votedByMe ? -1 : 1),
-            }
-          : item
-      ),
+      entries: battle.entries?.map((item) => {
+        if (item.id !== entry.id) {
+          return item;
+        }
+        const likes = item.likes + (nextVote === 'like' ? 1 : 0) - (item.myVote === 'like' ? 1 : 0);
+        const dislikes =
+          item.dislikes +
+          (nextVote === 'dislike' ? 1 : 0) -
+          (item.myVote === 'dislike' ? 1 : 0);
+        return { ...item, likes, dislikes, score: likes - dislikes, myVote: nextVote };
+      }),
     });
     setCreatedBattles((current) => current.map(updateEntries));
     setSharedBattles((current) => current.map(updateEntries));
@@ -423,7 +368,11 @@ export default function FeedScreen() {
       <StatusBar hidden />
 
       {activeTab === 'challenges' ? (
-        <LeaderboardContent displayName={displayName} userAvatar={userAvatar} />
+        <LeaderboardContent
+          displayName={displayName}
+          userAvatar={userAvatar}
+          currentUserId={currentUserId}
+        />
       ) : activeTab === 'messages' ? (
         <ChatContent displayName={displayName} userAvatar={userAvatar} />
       ) : activeTab === 'profile' ? (
@@ -438,6 +387,7 @@ export default function FeedScreen() {
         ) : (
           <ProfileContent
             displayName={displayName}
+            currentUserId={currentUserId}
             tags={userTags}
             userAvatar={userAvatar}
             onPickAvatar={handlePickAvatar}
@@ -454,9 +404,7 @@ export default function FeedScreen() {
           createdBattles={createdBattles}
           sharedBattles={sharedBattles}
           onJoinBattle={handleJoinBattle}
-          onToggleEntryVote={handleToggleEntryVote}
-          debugEndedBattleIds={debugEndedBattleIds}
-          onEndBattle={(battleId) => setDebugEndedBattleIds((current) => [...new Set([...current, battleId])])}
+          onSetEntryVote={handleSetEntryVote}
           onTogglePin={async (battleId, pinned) => {
             setPinnedBattleIds((current) =>
               pinned ? [...new Set([...current, battleId])] : current.filter((id) => id !== battleId)
@@ -505,13 +453,6 @@ export default function FeedScreen() {
 
 function isBattleLive(battle: UserBattle, now: number) {
   return getBattleStatus(battle, now) !== 'ended';
-}
-
-type DemoBattle = (typeof liveBattles)[number];
-
-// Demo cards have no dates, so they are treated as open for entries.
-function getCardStage(battle: UserBattle | DemoBattle, now: number): BattleStage {
-  return 'endsAt' in battle ? getBattleStatus(battle, now) : 'open';
 }
 
 function BattleStageBadge({ stage }: { stage: BattleStage }) {
@@ -618,37 +559,63 @@ function UserAvatar({
 function LeaderboardContent({
   displayName,
   userAvatar,
+  currentUserId,
 }: {
   displayName: string;
   userAvatar?: string | null;
+  currentUserId: string | null;
 }) {
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
   const [period, setPeriod] = useState<'week' | 'all-time'>('week');
-  const topPlayers =
-    period === 'week'
-      ? [
-          { name: 'Emma', score: '2,840', rank: 2, color: themeColor('#FFC477', mode) },
-          { name: 'Alex', score: '3,120', rank: 1, color: themeColor('#F28C28', mode) },
-          { name: 'Dani', score: '2,610', rank: 3, color: '#A8A8A8' },
-        ]
-      : [
-          { name: 'Mila', score: '12,840', rank: 2, color: themeColor('#FFC477', mode) },
-          { name: 'Alex', score: '15,320', rank: 1, color: themeColor('#F28C28', mode) },
-          { name: 'Dani', score: '11,610', rank: 3, color: '#A8A8A8' },
-        ];
-  const otherPlayers =
-    period === 'week'
-      ? [
-          { name: 'Noah', score: '2,280' },
-          { name: 'Mila', score: '2,040' },
-          { name: 'Leo', score: '1,890' },
-        ]
-      : [
-          { name: 'Noah', score: '10,280' },
-          { name: 'Leo', score: '9,890' },
-          { name: 'Sam', score: '8,640' },
-        ];
+  const [players, setPlayers] = useState<PlayerBattleStats[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const loadLeaderboard = async () => {
+      try {
+        const result = await getActiveLeaderboard(period);
+        if (active) {
+          setPlayers(result);
+          setError('');
+        }
+      } catch {
+        if (active) {
+          setError('Could not load the leaderboard. Please try again later.');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+    void loadLeaderboard();
+    return () => {
+      active = false;
+    };
+  }, [period]);
+
+  const getPoints = (player: PlayerBattleStats) =>
+    period === 'week' ? player.weeklyPoints : player.points;
+  const rankedPlayers = players.map((player, index) => ({
+    ...player,
+    rank: index + 1,
+    score: getPoints(player),
+    color:
+      index === 0
+        ? themeColor('#F28C28', mode)
+        : index === 1
+          ? themeColor('#FFC477', mode)
+          : '#A8A8A8',
+  }));
+  const topPlayers = rankedPlayers.slice(0, 3);
+  const otherPlayers = rankedPlayers.slice(3);
+  const currentPlayer = rankedPlayers.find((player) => player.id === currentUserId);
+  const podiumPlayers = [topPlayers[1], topPlayers[0], topPlayers[2]].filter(
+    (player): player is (typeof topPlayers)[number] => Boolean(player)
+  );
 
   return (
     <ScrollView
@@ -664,19 +631,34 @@ function LeaderboardContent({
         <PeriodButton
           title="This week"
           selected={period === 'week'}
-          onPress={() => setPeriod('week')}
+          onPress={() => {
+            if (period !== 'week') {
+              setLoading(true);
+              setPeriod('week');
+            }
+          }}
         />
         <PeriodButton
           title="All time"
           selected={period === 'all-time'}
-          onPress={() => setPeriod('all-time')}
+          onPress={() => {
+            if (period !== 'all-time') {
+              setLoading(true);
+              setPeriod('all-time');
+            }
+          }}
         />
       </View>
 
+      {error ? <Text style={styles.leaderboardMessage}>{error}</Text> : null}
+      {loading ? <Text style={styles.leaderboardMessage}>Loading leaderboard…</Text> : null}
+      {!loading && !error && topPlayers.length === 0 ? (
+        <Text style={styles.leaderboardMessage}>No active players yet.</Text>
+      ) : null}
       <View style={styles.podium}>
-        {topPlayers.map((player) => (
+        {podiumPlayers.map((player) => (
           <View
-            key={player.rank}
+            key={player.id}
             style={[
               styles.podiumColumn,
               player.rank === 1 ? styles.winnerColumn : styles.runnerUpColumn,
@@ -687,12 +669,12 @@ function LeaderboardContent({
                 { backgroundColor: player.color },
                 player.rank === 1 && styles.winnerAvatar,
               ]}>
-              <Text style={styles.podiumInitial}>{player.name.slice(0, 1)}</Text>
+              <Text style={styles.podiumInitial}>{player.nickname.slice(0, 1)}</Text>
             </View>
             <Text style={styles.podiumName} numberOfLines={1}>
-              {player.name}
+              {player.nickname}
             </Text>
-            <Text style={styles.podiumScore}>{player.score} pts</Text>
+            <Text style={styles.podiumScore}>{player.score.toLocaleString()} pts</Text>
             <View
               style={[
                 styles.podiumStep,
@@ -706,28 +688,38 @@ function LeaderboardContent({
 
       <View style={styles.yourRankCard}>
         <View style={styles.rankNumber}>
-          <Text style={styles.rankNumberText}>#12</Text>
+          <Text style={styles.rankNumberText}>
+            {currentPlayer ? `#${currentPlayer.rank}` : '—'}
+          </Text>
         </View>
         <UserAvatar name={displayName} uri={userAvatar} size={38} style={{ marginRight: 10 }} />
         <View style={styles.rankPlayer}>
           <Text style={styles.rankPlayerName} numberOfLines={1}>
             {displayName} <Text style={styles.youLabel}>· You</Text>
           </Text>
-          <Text style={styles.rankPlayerSubtext}>Keep playing to climb the board</Text>
+          <Text style={styles.rankPlayerSubtext}>
+            {loading
+              ? 'Loading your rank…'
+              : error
+                ? 'Leaderboard unavailable'
+                : currentPlayer
+                  ? 'Active in the last 30 days'
+                  : 'Not on the active leaderboard'}
+          </Text>
         </View>
-        <Text style={styles.rankPoints}>690 pts</Text>
+        <Text style={styles.rankPoints}>{(currentPlayer?.score ?? 0).toLocaleString()} pts</Text>
       </View>
 
-      <Text style={styles.listHeading}>Top players</Text>
+      <Text style={styles.listHeading}>Active players</Text>
       <View style={styles.rankingList}>
-        {otherPlayers.map((player, index) => (
-          <View key={player.name} style={styles.rankingRow}>
-            <Text style={styles.rankingPlace}>{index + 4}</Text>
+        {otherPlayers.map((player) => (
+          <View key={player.id} style={styles.rankingRow}>
+            <Text style={styles.rankingPlace}>{player.rank}</Text>
             <View style={styles.rankingAvatar}>
-              <Text style={styles.rankingInitial}>{player.name.slice(0, 1)}</Text>
+              <Text style={styles.rankingInitial}>{player.nickname.slice(0, 1)}</Text>
             </View>
-            <Text style={styles.rankingName}>{player.name}</Text>
-            <Text style={styles.rankingScore}>{player.score} pts</Text>
+            <Text style={styles.rankingName}>{player.nickname}</Text>
+            <Text style={styles.rankingScore}>{player.score.toLocaleString()} pts</Text>
           </View>
         ))}
       </View>
@@ -744,9 +736,7 @@ function HomeContent({
   sharedBattles,
   onTogglePin,
   onJoinBattle,
-  onToggleEntryVote,
-  debugEndedBattleIds,
-  onEndBattle,
+  onSetEntryVote,
   displayName,
   userAvatar,
 }: {
@@ -762,16 +752,14 @@ function HomeContent({
     artworkUri: string,
     mediaType: 'image' | 'video'
   ) => Promise<UserBattleEntry>;
-  onToggleEntryVote: (entry: UserBattleEntry) => Promise<void>;
-  debugEndedBattleIds: string[];
-  onEndBattle: (battleId: string) => void;
+  onSetEntryVote: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
   displayName: string;
   userAvatar?: string | null;
 }) {
   const styles = useThemedStyles(baseStyles);
   const [selectedCategory, setSelectedCategory] = useState<BattleCategory>('All');
-  const [now, setNow] = useState(Date.now());
-  const [participationBattle, setParticipationBattle] = useState<UserBattle | DemoBattle | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [participationBattle, setParticipationBattle] = useState<UserBattle | null>(null);
   const [participationError, setParticipationError] = useState<string | null>(null);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -780,18 +768,16 @@ function HomeContent({
   const createdAndSharedBattles = dedupeBattles([...createdBattles, ...sharedBattles]);
   const userLiveBattles = createdAndSharedBattles.filter((battle) => isBattleLive(battle, now));
   const userEndedBattles = createdAndSharedBattles.filter((battle) => !isBattleLive(battle, now));
-  const allKnownBattles = [...liveBattles, ...userLiveBattles];
-  const allLiveBattles = allKnownBattles.filter((battle) => !debugEndedBattleIds.includes(battle.id));
-  const debugEndedBattles = allKnownBattles.filter((battle) => debugEndedBattleIds.includes(battle.id));
+  const allLiveBattles = userLiveBattles;
   const visibleLiveBattles =
     selectedCategory === 'All'
       ? allLiveBattles
       : allLiveBattles.filter((battle) => battle.category === selectedCategory);
-  const mineLiveBattles = [...liveBattles, ...userLiveBattles].filter(
-    (battle) => pinnedBattleIds.includes(battle.id) && !debugEndedBattleIds.includes(battle.id)
+  const mineLiveBattles = userLiveBattles.filter(
+    (battle) => pinnedBattleIds.includes(battle.id)
   );
-  const mineEndedGames = endedGames.filter((game) => pinnedBattleIds.includes(game.id));
-  const mineBattlesCount = mineLiveBattles.length + mineEndedGames.length + createdBattles.length;
+  const mineEndedBattles = userEndedBattles.filter((battle) => pinnedBattleIds.includes(battle.id));
+  const mineBattlesCount = mineLiveBattles.length + mineEndedBattles.length + createdBattles.length;
 
   const chooseParticipationArtwork = async (source: 'camera' | 'gallery') => {
     if (!participationBattle) {
@@ -852,9 +838,6 @@ function HomeContent({
           <UserAvatar name={displayName} uri={userAvatar} size={36} />
           <Text style={styles.battlesTitle}>Battles</Text>
         </View>
-        <View style={styles.battleStreakBadge}>
-          <Text style={styles.battleStreakText}>🔥 4-day streak</Text>
-        </View>
       </View>
 
       <View style={styles.battleFilters}>
@@ -880,24 +863,6 @@ function HomeContent({
           );
         })}
       </View>
-
-      {status === 'live' && (
-        <View style={styles.featuredBattle}>
-          <PinButton
-            pinned={pinnedBattleIds.includes('pixel-level-live')}
-            onPress={() =>
-              onTogglePin('pixel-level-live', !pinnedBattleIds.includes('pixel-level-live'))
-            }
-          />
-          <Text style={styles.featuredBattleIcon}>⚡</Text>
-          <View style={styles.featuredBattleDetails}>
-            <Text style={styles.featuredBattleTitle}>Daily battle</Text>
-            <Text style={styles.featuredBattleSubtitle}>
-              a pixel level in 60 seconds · ends in 20h 59m
-            </Text>
-          </View>
-        </View>
-      )}
 
       {status === 'live' && (
         <ScrollView
@@ -930,7 +895,7 @@ function HomeContent({
       )}
 
       {status === 'live' && visibleLiveBattles.map((battle) => {
-        const stage = getCardStage(battle, now);
+        const stage = getBattleStatus(battle, now);
         const battleOwner = ('owner' in battle && typeof battle.owner === 'string' && battle.owner) ? battle.owner : 'Player';
         return (
         <View key={battle.id} style={styles.battleCard}>
@@ -961,7 +926,7 @@ function HomeContent({
              <BattleEntries
                entries={battle.entries}
                votingOpen={stage === 'active'}
-               onToggleVote={onToggleEntryVote}
+               onSetVote={onSetEntryVote}
              />
            )}
            {'artworkUrl' in battle && battle.artworkUrl && !('entries' in battle && battle.entries?.length) && (
@@ -1008,34 +973,21 @@ function HomeContent({
               <Text style={styles.battleJoined}>✓ You’re in</Text>
             )}
           </View>
-           <Pressable
-             accessibilityRole="button"
-             accessibilityLabel={`End ${battle.title} for debugging`}
-             onPress={() => onEndBattle(battle.id)}
-             style={({ pressed }) => [styles.debugEndButton, pressed && { opacity: 0.75 }]}>
-             <Text style={styles.debugEndButtonText}>End battle (debug)</Text>
-           </Pressable>
         </View>
         );
       })}
-      {status === 'ended' &&
-        endedGames.map((game) => (
-          <EndedGameCard
-            key={game.id}
-            game={game}
-            displayName={displayName}
-            userAvatar={userAvatar}
-            pinned={pinnedBattleIds.includes(game.id)}
-            onTogglePin={onTogglePin}
-          />
-        ))}
-      {status === 'ended' && debugEndedBattles.map((battle) => (
-        <View key={battle.id} style={styles.battleCard}>
-          <Text style={styles.battleCategoryText}>Ended (debug)</Text>
-          <Text style={styles.battleTitle}>{battle.title}</Text>
-          <Text style={styles.battleMetaText}>This battle was ended manually for testing.</Text>
+      {status === 'live' && visibleLiveBattles.length === 0 && (
+        <View style={styles.emptyMineCard}>
+          <Text style={styles.emptyMineTitle}>No live battles</Text>
+          <Text style={styles.emptyMineText}>Create a battle or check back later.</Text>
         </View>
-      ))}
+      )}
+      {status === 'ended' && userEndedBattles.length === 0 && (
+        <View style={styles.emptyMineCard}>
+          <Text style={styles.emptyMineTitle}>No completed battles</Text>
+          <Text style={styles.emptyMineText}>Final results will appear here after voting closes.</Text>
+        </View>
+      )}
       {status === 'ended' && userEndedBattles.map((battle) => (
         <CreatedBattleCard
           key={battle.id}
@@ -1066,13 +1018,12 @@ function HomeContent({
           </View>
         </View>
       ))}
-      {status === 'mine' && mineEndedGames.map((game) => (
-        <EndedGameCard
-          key={game.id}
-          game={game}
+      {status === 'mine' && mineEndedBattles.map((battle) => (
+        <CreatedBattleCard
+          key={battle.id}
+          battle={battle}
           displayName={displayName}
           userAvatar={userAvatar}
-          pinned
           onTogglePin={onTogglePin}
         />
       ))}
@@ -1138,12 +1089,11 @@ function HomeContent({
 function BattleEntries({
   entries,
   votingOpen,
-  onToggleVote,
+  onSetVote,
 }: {
   entries: UserBattleEntry[];
-  // Votes are accepted only in the Voting stage (see SCRUM-34 / format in SCRUM-42).
   votingOpen: boolean;
-  onToggleVote: (entry: UserBattleEntry) => Promise<void>;
+  onSetVote: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
 }) {
   const styles = useThemedStyles(baseStyles);
   const visibleEntries = entries.slice(0, 4);
@@ -1163,7 +1113,7 @@ function BattleEntries({
             key={entry.id}
             entry={entry}
             votingOpen={votingOpen}
-            onToggleVote={onToggleVote}
+            onSetVote={onSetVote}
           />
         ))}
       </ScrollView>
@@ -1177,22 +1127,22 @@ function BattleEntries({
 function BattleEntryCard({
   entry,
   votingOpen,
-  onToggleVote,
+  onSetVote,
 }: {
   entry: UserBattleEntry;
   votingOpen: boolean;
-  onToggleVote: (entry: UserBattleEntry) => Promise<void>;
+  onSetVote: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
 }) {
   const styles = useThemedStyles(baseStyles);
   const [votePending, setVotePending] = useState(false);
   const [voteError, setVoteError] = useState(false);
   const canVote = votingOpen && !entry.isMine && !entry.id.startsWith('local-');
 
-  const toggleVote = async () => {
+  const setVote = async (vote: BattleVoteType) => {
     setVotePending(true);
     setVoteError(false);
     try {
-      await onToggleVote(entry);
+      await onSetVote(entry, vote);
     } catch (error) {
       console.error('Failed to vote on battle entry:', error);
       setVoteError(true);
@@ -1206,95 +1156,46 @@ function BattleEntryCard({
       <BattleMedia source={entry.mediaUrl} mediaType={entry.mediaType} style={styles.entryMedia} />
       <Text numberOfLines={1} style={styles.entryCreator}>{entry.creator}</Text>
       {canVote ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${entry.votedByMe ? 'Remove cheer from' : 'Cheer for'} ${entry.creator}'s entry`}
-          accessibilityState={{ selected: entry.votedByMe, disabled: votePending }}
-          disabled={votePending}
-          onPress={() => void toggleVote()}
-          style={[styles.cheerButton, entry.votedByMe && styles.cheeredButton]}>
-          <Text style={[styles.cheerText, entry.votedByMe && styles.cheeredText]}>
-            {entry.votedByMe ? '♥' : '♡'} Cheer · {entry.votes}
-          </Text>
-        </Pressable>
-      ) : (
-        <Text style={styles.entryVoteCount}>♥ {entry.votes} cheers</Text>
-      )}
-      {voteError && <Text style={styles.voteError}>Couldn’t save cheer</Text>}
-    </View>
-  );
-}
-
-function EndedGameCard({
-  game,
-  pinned,
-  displayName,
-  userAvatar,
-  onTogglePin,
-}: {
-  game: (typeof endedGames)[number];
-  pinned: boolean;
-  displayName: string;
-  userAvatar?: string | null;
-  onTogglePin: (battleId: string, pinned: boolean) => void;
-}) {
-  const styles = useThemedStyles(baseStyles);
-  const { mode } = useAppTheme();
-  const [hasVoted, setHasVoted] = useState(false);
-
-  return (
-    <View style={styles.endedGameCard}>
-      <PinButton pinned={pinned} onPress={() => onTogglePin(game.id, !pinned)} />
-      <View style={styles.endedAuthorRow}>
-        <UserAvatar
-          name={game.author}
-          uri={game.author === displayName ? userAvatar : undefined}
-          size={38}
-        />
-        <View style={styles.endedAuthorDetails}>
-          <Text style={styles.endedAuthorName}>{game.author}</Text>
-          <Text style={styles.endedTime}>{game.time}</Text>
-        </View>
-        <Text style={styles.endedChallenge} numberOfLines={1}>
-          {game.challenge}
-        </Text>
-      </View>
-
-      <View
-        style={[
-          styles.endedArtwork,
-          { backgroundColor: themeColor(game.artworkColor, mode, 'backgroundColor') },
-        ]}>
-        <View style={styles.endedRankBadge}>
-          <Text style={styles.endedRankText}>#1</Text>
-        </View>
-        <Text style={styles.endedArtworkEmoji}>{game.artwork}</Text>
-      </View>
-
-      <View style={styles.endedDetails}>
-        <Text style={styles.endedTitle}>{game.title}</Text>
-        <View style={styles.endedActions}>
+        <View style={styles.voteChoices}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={hasVoted ? 'Remove vote' : 'Vote'}
-            accessibilityState={{ selected: hasVoted }}
-            onPress={() => setHasVoted((voted) => !voted)}
-            style={[styles.endedVoteButton, hasVoted && styles.endedVotedButton]}>
-            <Text style={[styles.endedVoteText, hasVoted && styles.endedVotedText]}>
-              ↑ Vote {game.votes + (hasVoted ? 1 : 0)}
+            accessibilityLabel={`Like ${entry.creator}'s entry`}
+            accessibilityState={{ selected: entry.myVote === 'like', disabled: votePending }}
+            disabled={votePending}
+            onPress={() => void setVote('like')}
+            style={[
+              styles.voteChoice,
+              entry.myVote === 'like' && styles.likeSelected,
+            ]}>
+            <Text style={[styles.voteChoiceText, entry.myVote === 'like' && styles.voteSelectedText]}>
+              ♥ {entry.likes}
             </Text>
           </Pressable>
-          <View style={styles.endedCommentCount}>
-            <SymbolView
-              accessibilityLabel="Comments"
-              name={{ ios: 'bubble.right', android: 'chat_bubble_outline', web: 'chat_bubble_outline' }}
-              size={17}
-              tintColor={themeColor('#888888', mode, 'tintColor')}
-            />
-            <Text style={styles.endedCommentText}>{game.comments}</Text>
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Dislike ${entry.creator}'s entry`}
+            accessibilityState={{ selected: entry.myVote === 'dislike', disabled: votePending }}
+            disabled={votePending}
+            onPress={() => void setVote('dislike')}
+            style={[
+              styles.voteChoice,
+              entry.myVote === 'dislike' && styles.dislikeSelected,
+            ]}>
+            <Text
+              style={[
+                styles.voteChoiceText,
+                entry.myVote === 'dislike' && styles.voteSelectedText,
+              ]}>
+              👎 {entry.dislikes}
+            </Text>
+          </Pressable>
         </View>
-      </View>
+      ) : (
+        <Text style={styles.entryVoteCount}>
+          ♥ {entry.likes} · 👎 {entry.dislikes} · {entry.score >= 0 ? '+' : ''}{entry.score}
+        </Text>
+      )}
+      {voteError && <Text style={styles.voteError}>Couldn’t save vote</Text>}
     </View>
   );
 }
@@ -1345,8 +1246,17 @@ const PLACE_MEDALS = ['🥇', '🥈', '🥉'];
 function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
   const styles = useThemedStyles(baseStyles);
   const winners = getBattleWinners(entries);
-  const podium = getBattleStandings(entries).filter((standing) => standing.place <= 3);
-  const cheers = (votes: number) => `${votes} ${votes === 1 ? 'cheer' : 'cheers'}`;
+  const standings = getBattleStandings(entries);
+  const hasVotes = entries.some((entry) => entry.likes + entry.dislikes > 0);
+  const lowestScore = Math.min(...entries.map((entry) => entry.score));
+  const pointsFor = (entry: UserBattleEntry, place: number) =>
+    (hasVotes && place === 1 ? 3 : 0) +
+    (entry.likes > 0 ? 1 : 0) -
+    (hasVotes && entries.length > 1 && entry.score === lowestScore ? 1 : 0);
+  const scoreSummary = (entry: UserBattleEntry, place: number) => {
+    const points = pointsFor(entry, place);
+    return `♥ ${entry.likes} · 👎 ${entry.dislikes} · Score ${entry.score >= 0 ? '+' : ''}${entry.score} · ${points >= 0 ? '+' : ''}${points} pts`;
+  };
 
   if (entries.length === 0) {
     return (
@@ -1377,22 +1287,27 @@ function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
               {winner.creator}
               {winner.isMine ? ' (you)' : ''}
             </Text>
-            <Text style={styles.winnerVotes}>♥ {cheers(winner.votes)}</Text>
+            <Text style={styles.winnerVotes}>
+              {scoreSummary(
+                winner,
+                standings.find((standing) => standing.entry.id === winner.id)?.place ?? 1
+              )}
+            </Text>
           </View>
         </View>
       ))}
-      {podium.length > winners.length && (
+      {standings.length > winners.length && (
         <View style={styles.podiumList}>
-          {podium
+          {standings
             .filter((standing) => standing.place > 1)
             .map(({ entry, place }) => (
               <View key={entry.id} style={styles.podiumRow}>
                 <Text style={styles.podiumPlace}>{PLACE_MEDALS[place - 1] ?? `${place}.`}</Text>
-                <Text numberOfLines={1} style={styles.podiumName}>
+                <Text numberOfLines={1} style={styles.podiumRowName}>
                   {entry.creator}
                   {entry.isMine ? ' (you)' : ''}
                 </Text>
-                <Text style={styles.podiumVotes}>{cheers(entry.votes)}</Text>
+                <Text style={styles.podiumVotes}>{scoreSummary(entry, place)}</Text>
               </View>
             ))}
         </View>
@@ -2155,6 +2070,7 @@ function SettingsIcon({ color, size = 24 }: { color: string; size?: number }) {
 
 function ProfileContent({
   displayName,
+  currentUserId,
   tags,
   userAvatar,
   onPickAvatar,
@@ -2162,6 +2078,7 @@ function ProfileContent({
   onOpenSettings,
 }: {
   displayName: string;
+  currentUserId: string | null;
   tags: string;
   userAvatar?: string | null;
   onPickAvatar: () => void;
@@ -2171,6 +2088,98 @@ function ProfileContent({
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
   const [showAvatarMenu, setShowAvatarMenu] = useState(false);
+  const [profileStats, setProfileStats] = useState<{
+    userId: string;
+    stats?: PlayerBattleStats;
+    error?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!currentUserId) {
+      return;
+    }
+
+    let active = true;
+    getPlayerBattleStats(currentUserId)
+      .then((stats) => {
+        if (active) {
+          setProfileStats({ userId: currentUserId, stats });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setProfileStats({
+            userId: currentUserId,
+            error: 'Could not load your battle stats.',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUserId]);
+
+  const stats =
+    profileStats?.userId === currentUserId ? profileStats.stats : undefined;
+  const profileStatsError =
+    profileStats?.userId === currentUserId ? profileStats.error : undefined;
+  const achievements: {
+    icon: ComponentProps<typeof SymbolView>['name'];
+    label: string;
+    unlocked: boolean;
+  }[] = [
+    {
+      icon: { ios: 'photo.fill', android: 'photo', web: 'photo' },
+      label: 'First entry',
+      unlocked: (stats?.entriesPlayed ?? 0) >= 1,
+    },
+    {
+      icon: { ios: 'hand.thumbsup.fill', android: 'thumb_up', web: 'thumb_up' },
+      label: 'First vote',
+      unlocked: (stats?.votesCast ?? 0) >= 1,
+    },
+    {
+      icon: { ios: 'heart.fill', android: 'favorite', web: 'favorite' },
+      label: 'First like',
+      unlocked: (stats?.likesReceived ?? 0) >= 1,
+    },
+    {
+      icon: { ios: 'trophy.fill', android: 'emoji_events', web: 'emoji_events' },
+      label: 'First win',
+      unlocked: (stats?.wins ?? 0) >= 1,
+    },
+    {
+      icon: { ios: 'person.3.fill', android: 'groups', web: 'groups' },
+      label: '5 entries',
+      unlocked: (stats?.entriesPlayed ?? 0) >= 5,
+    },
+    {
+      icon: { ios: 'hand.thumbsup.fill', android: 'thumb_up', web: 'thumb_up' },
+      label: '10 votes',
+      unlocked: (stats?.votesCast ?? 0) >= 10,
+    },
+    {
+      icon: { ios: 'heart.fill', android: 'favorite', web: 'favorite' },
+      label: '10 likes',
+      unlocked: (stats?.likesReceived ?? 0) >= 10,
+    },
+    {
+      icon: { ios: 'medal.fill', android: 'military_tech', web: 'military_tech' },
+      label: '3 wins',
+      unlocked: (stats?.wins ?? 0) >= 3,
+    },
+    {
+      icon: { ios: 'star.fill', android: 'star', web: 'star' },
+      label: '25 points',
+      unlocked: (stats?.points ?? 0) >= 25,
+    },
+    {
+      icon: { ios: 'crown.fill', android: 'workspace_premium', web: 'workspace_premium' },
+      label: '100 points',
+      unlocked: (stats?.points ?? 0) >= 100,
+    },
+  ];
+  const unlockedAchievements = achievements.filter((achievement) => achievement.unlocked).length;
 
   const handleAvatarPress = () => {
     if (userAvatar) {
@@ -2220,59 +2229,41 @@ function ProfileContent({
 
       <View style={styles.levelCard}>
         <View style={styles.levelHeader}>
-          <Text style={styles.levelTitle}>Level 3</Text>
-          <View style={styles.streakBadge}>
-            <SymbolView
-              accessibilityLabel="Streak"
-              name={{ ios: 'flame.fill', android: 'local_fire_department', web: 'local_fire_department' }}
-              size={22}
-              tintColor={themeColor('#F28C28', mode, 'tintColor')}
-              style={styles.streakIcon}
-            />
-            <Text style={styles.streakText}>4-day streak</Text>
-          </View>
-        </View>
-        <View
-          accessibilityRole="progressbar"
-          accessibilityLabel="Level progress"
-          accessibilityValue={{ min: 0, max: 1000, now: 690 }}
-          style={styles.progressTrack}>
-          <View style={styles.progressFill} />
+          <Text style={styles.levelTitle}>Battle points</Text>
+          <Text style={styles.profilePoints}>{stats?.points ?? 0} pts</Text>
         </View>
         <Text style={styles.levelDescription}>
-          690 / 1000 xp vote, join and create to level up
+          +3 for a win · +1 when an entry gets a like · −1 for last place
         </Text>
       </View>
 
       <View style={styles.statsRow}>
-        <ProfileStat value="12" label="Followers" />
-        <ProfileStat value="7" label="Votes cast" />
-        <ProfileStat value="1" label="Wins" />
+        <ProfileStat value={String(stats?.entriesPlayed ?? 0)} label="Entries" />
+        <ProfileStat value={String(stats?.votesCast ?? 0)} label="Votes cast" />
+        <ProfileStat value={String(stats?.wins ?? 0)} label="Wins" />
       </View>
 
       <View style={styles.profileSectionHeader}>
         <Text style={styles.profileSectionTitle}>Achievements</Text>
-        <Text style={styles.achievementCount}>2 of 4 unlocked</Text>
+        <Text style={styles.achievementCount}>
+          {unlockedAchievements} of {achievements.length} unlocked
+        </Text>
       </View>
+      {profileStatsError ? (
+        <Text style={styles.leaderboardMessage}>{profileStatsError}</Text>
+      ) : null}
+      {currentUserId && !stats && !profileStatsError ? (
+        <Text style={styles.leaderboardMessage}>Loading your battle stats…</Text>
+      ) : null}
       <View style={styles.achievementsCard}>
-        <AchievementBadge
-          icon={{ ios: 'hand.thumbsup.fill', android: 'thumb_up', web: 'thumb_up' }}
-          label="First vote"
-          unlocked
-        />
-        <AchievementBadge
-          icon={{ ios: 'trophy.fill', android: 'emoji_events', web: 'emoji_events' }}
-          label="First win"
-          unlocked
-        />
-        <AchievementBadge
-          icon={{ ios: 'person.3.fill', android: 'groups', web: 'groups' }}
-          label="10 votes"
-        />
-        <AchievementBadge
-          icon={{ ios: 'flame.fill', android: 'local_fire_department', web: 'local_fire_department' }}
-          label="7-day streak"
-        />
+        {achievements.map((achievement) => (
+          <AchievementBadge
+            key={achievement.label}
+            icon={achievement.icon}
+            label={achievement.label}
+            unlocked={achievement.unlocked}
+          />
+        ))}
       </View>
 
       <View style={styles.pinnedPhotosHeader}>
@@ -2619,6 +2610,11 @@ const baseStyles = StyleSheet.create({
     fontSize: 19,
     fontWeight: '600',
   },
+  profilePoints: {
+    color: '#F3F0EB',
+    fontSize: 18,
+    fontWeight: '700',
+  },
   streakBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2699,7 +2695,9 @@ const baseStyles = StyleSheet.create({
   },
   achievementsCard: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-start',
+    rowGap: 18,
     paddingHorizontal: 10,
     paddingVertical: 16,
     borderWidth: 1,
@@ -2708,7 +2706,9 @@ const baseStyles = StyleSheet.create({
     backgroundColor: '#202020',
   },
   achievementBadge: {
-    flex: 1,
+    flexBasis: '25%',
+    flexGrow: 0,
+    flexShrink: 0,
     alignItems: 'center',
   },
   achievementIconWrap: {
@@ -2808,6 +2808,11 @@ const baseStyles = StyleSheet.create({
     marginTop: 4,
     color: '#AAA39A',
     fontSize: 14,
+  },
+  leaderboardMessage: {
+    marginTop: 12,
+    color: '#AAA39A',
+    fontSize: 13,
   },
   periodButton: {
     minWidth: 74,
@@ -3054,17 +3059,6 @@ const baseStyles = StyleSheet.create({
     fontSize: 25,
     fontWeight: '700',
   },
-  battleStreakBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 18,
-    backgroundColor: '#222222',
-  },
-  battleStreakText: {
-    color: '#F5A047',
-    fontSize: 12,
-    fontWeight: '600',
-  },
   battleFilters: {
     height: 50,
     flexDirection: 'row',
@@ -3089,39 +3083,6 @@ const baseStyles = StyleSheet.create({
   selectedBattleFilterText: {
     color: '#171717',
     fontWeight: '600',
-  },
-  featuredBattle: {
-    minHeight: 108,
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 14,
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-    borderRadius: 24,
-    backgroundColor: '#D96B0B',
-    shadowColor: '#B85F12',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
-    shadowRadius: 7,
-    elevation: 3,
-  },
-  featuredBattleIcon: {
-    fontSize: 26,
-  },
-  featuredBattleDetails: {
-    flex: 1,
-    marginLeft: 14,
-  },
-  featuredBattleTitle: {
-    color: '#171717',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  featuredBattleSubtitle: {
-    marginTop: 3,
-    color: '#171717',
-    fontSize: 13,
-    lineHeight: 19,
   },
   battleCategoryFilters: {
     gap: 8,
@@ -3254,7 +3215,7 @@ const baseStyles = StyleSheet.create({
     fontSize: 15,
     textAlign: 'center',
   },
-  podiumName: {
+  podiumRowName: {
     flex: 1,
     color: '#D2CCC4',
     fontSize: 13,
@@ -3293,23 +3254,31 @@ const baseStyles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  cheerButton: {
+  voteChoices: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 6,
+  },
+  voteChoice: {
     minHeight: 34,
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 6,
     borderRadius: 12,
     backgroundColor: '#33302C',
   },
-  cheeredButton: {
+  likeSelected: {
     backgroundColor: '#F28C28',
   },
-  cheerText: {
+  dislikeSelected: {
+    backgroundColor: '#8E3B35',
+  },
+  voteChoiceText: {
     color: '#F3F0EB',
     fontSize: 12,
     fontWeight: '600',
   },
-  cheeredText: {
+  voteSelectedText: {
     color: '#171717',
   },
   entryVoteCount: {
@@ -3352,20 +3321,6 @@ const baseStyles = StyleSheet.create({
   },
   joinedBattleButtonText: {
     color: '#F3F0EB',
-  },
-  debugEndButton: {
-    alignSelf: 'flex-start',
-    marginTop: 12,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#6A4035',
-  },
-  debugEndButtonText: {
-    color: '#D68B76',
-    fontSize: 10,
-    fontWeight: '600',
   },
   participationOverlay: {
     flex: 1,
@@ -3482,134 +3437,6 @@ const baseStyles = StyleSheet.create({
     color: '#171717',
     fontSize: 18,
     fontWeight: '700',
-  },
-  endedGameCard: {
-    marginTop: 14,
-    marginHorizontal: 2,
-    overflow: 'hidden',
-    borderRadius: 24,
-    backgroundColor: '#171717',
-    shadowColor: '#706050',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.14,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  endedAuthorRow: {
-    minHeight: 64,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  endedAvatar: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 20,
-    backgroundColor: '#F28C28',
-  },
-  endedAvatarText: {
-    color: '#171717',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  endedAuthorDetails: {
-    marginLeft: 10,
-  },
-  endedAuthorName: {
-    color: '#F3F0EB',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  endedTime: {
-    marginTop: 2,
-    color: '#AAA39A',
-    fontSize: 12,
-  },
-  endedChallenge: {
-    maxWidth: '52%',
-    marginLeft: 'auto',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    overflow: 'hidden',
-    borderRadius: 14,
-    backgroundColor: '#242424',
-    color: '#AAA39A',
-    fontSize: 11,
-  },
-  endedArtwork: {
-    width: '100%',
-    aspectRatio: 1.6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  endedRankBadge: {
-    position: 'absolute',
-    top: 12,
-    left: 12,
-    minWidth: 38,
-    height: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 8,
-    borderRadius: 16,
-    backgroundColor: '#171717',
-  },
-  endedRankText: {
-    color: '#F3F0EB',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  endedArtworkEmoji: {
-    fontSize: 54,
-  },
-  endedDetails: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 14,
-  },
-  endedTitle: {
-    color: '#F3F0EB',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  endedActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 10,
-  },
-  endedVoteButton: {
-    minHeight: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: '#F28C28',
-    borderRadius: 21,
-    backgroundColor: '#202020',
-  },
-  endedVotedButton: {
-    backgroundColor: '#F28C28',
-  },
-  endedVoteText: {
-    color: '#F5A047',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  endedVotedText: {
-    color: '#171717',
-  },
-  endedCommentCount: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  endedCommentText: {
-    color: '#AAA39A',
-    fontSize: 14,
   },
   chatListContent: {
     paddingTop: 42,

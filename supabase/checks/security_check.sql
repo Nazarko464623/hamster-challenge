@@ -17,6 +17,7 @@ create temp table security_check (
 );
 
 do $check$
+<<test_block>>
 declare
   u1 uuid;
   u2 uuid;
@@ -197,7 +198,7 @@ begin
       -- move the test battle into the Voting stage
       execute 'reset role';
       update public.battles
-      set created_at = now() - interval '1.5 days', ends_at = now() + interval '0.5 day'
+      set created_at = now() - interval '1.5 days', ends_at = now() - interval '30 minutes'
       where id = battle_id;
       execute 'set local role authenticated';
 
@@ -216,6 +217,38 @@ begin
         results := results || array['Votes', 'Voting works in the Voting stage', 'PASS', ''];
       exception when others then
         results := results || array['Votes', 'Voting works in the Voting stage', 'FAIL', sqlerrm];
+      end;
+
+      begin
+        update public.battle_entry_votes as vote
+        set vote_type = 'dislike'
+        where vote.entry_id = test_block.entry_id and vote.voter_id = u1;
+        if found then
+          results := results || array['Votes', 'Player can switch to dislike during voting', 'PASS', ''];
+        else
+          results := results || array['Votes', 'Player can switch to dislike during voting', 'FAIL', 'vote was not updated'];
+        end if;
+      exception when others then
+        results := results || array['Votes', 'Player can switch to dislike during voting', 'FAIL', sqlerrm];
+      end;
+
+      execute 'reset role';
+      update public.battles
+      set ends_at = now() - interval '25 hours'
+      where id = battle_id;
+      execute 'set local role authenticated';
+
+      begin
+        update public.battle_entry_votes as vote
+        set vote_type = 'like'
+        where vote.entry_id = test_block.entry_id and vote.voter_id = u1;
+        if found then
+          results := results || array['Votes', 'Voting closes after 24 hours', 'FAIL', 'vote was updated'];
+        else
+          results := results || array['Votes', 'Voting closes after 24 hours', 'PASS', ''];
+        end if;
+      exception when others then
+        results := results || array['Votes', 'Voting closes after 24 hours', 'PASS', ''];
       end;
     end if;
 
