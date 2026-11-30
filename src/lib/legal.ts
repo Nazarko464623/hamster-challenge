@@ -40,9 +40,9 @@ export const TERMS_OF_USE: LegalDocument = {
     {
       title: '3. Battles and voting',
       paragraphs: [
-        'A battle has three stages: open (players submit entries), voting (entries are closed and players vote) and ended (the winner is decided).',
-        'Each player can vote once per entry and cannot vote for their own entry. Results are final once a battle has ended.',
-        'Battles have no money prizes. Points, ranks and streaks have no monetary value.',
+        'A battle has three stages: open (players submit entries), voting (players vote for 24 hours after entries close) and ended (the winner is decided).',
+        'During voting, each player can like or dislike each other player’s entry, change or remove their vote, and cannot vote for their own entry. Results are final once voting ends.',
+        'Players earn 3 points for a win, 1 point for receiving at least one like, and lose 1 point for last place. Battles have no money prizes; points and ranks have no monetary value.',
       ],
     },
     {
