@@ -45,7 +45,8 @@ begin
   from (values
     ('battle_status()', to_regprocedure('public.battle_status(timestamptz,timestamptz,timestamptz)') is not null),
     ('battles_with_status', to_regclass('public.battles_with_status') is not null),
-    ('enforce_rate_limit()', exists (select 1 from pg_proc where proname = 'enforce_rate_limit'))
+    ('enforce_rate_limit()', exists (select 1 from pg_proc where proname = 'enforce_rate_limit')),
+    ('is_safe_storage_path()', exists (select 1 from pg_proc where proname = 'is_safe_storage_path'))
   ) as v(o, ok);
 
   insert into security_check(area, check_name, result, details)
@@ -104,7 +105,8 @@ begin
     file_path := u2::text || '/entries/security-check.jpg';
     insert into storage.objects (bucket_id, name, owner, owner_id) values
       ('battle-artwork', file_path, u2, u2::text),
-      ('battle-artwork', u1::text || '/entries/security-check.jpg', u1, u1::text);
+      ('battle-artwork', u1::text || '/entries/security-check.jpg', u1, u1::text),
+      ('battle-artwork', u2::text || '/../' || u1::text || '/entries/security-check.jpg', u2, u2::text);
 
     -- act as player 1, like the app does with its public key
     perform set_config('request.jwt.claims', json_build_object('sub', u1, 'role', 'authenticated')::text, true);
@@ -154,6 +156,24 @@ begin
       results := results || array['Entries', 'Entry must be a file the player uploaded', 'FAIL', 'insert was accepted'];
     exception when others then
       results := results || array['Entries', 'Entry must be a file the player uploaded', 'PASS', ''];
+    end;
+
+    -- 4b. path traversal: a file name that walks out of the player's folder
+    begin
+      insert into storage.objects (bucket_id, name, owner, owner_id)
+      values ('battle-artwork', u2::text || '/../' || u1::text || '/entries/stolen.jpg', u2, u2::text);
+      results := results || array['Storage', 'Upload name cannot contain ../', 'FAIL', 'upload was accepted'];
+    exception when others then
+      results := results || array['Storage', 'Upload name cannot contain ../', 'PASS', ''];
+    end;
+
+    -- 4c. path traversal: an entry that links to another player's photo through ../
+    begin
+      insert into public.battle_entries (battle_id, creator_id, artwork_url)
+      values (battle_id, u2, url_prefix || u2::text || '/../' || u1::text || '/entries/security-check.jpg');
+      results := results || array['Entries', 'Entry cannot reach another player''s photo via ../', 'FAIL', 'insert was accepted'];
+    exception when others then
+      results := results || array['Entries', 'Entry cannot reach another player''s photo via ../', 'PASS', ''];
     end;
 
     -- 5. valid entry, then a second one in the same battle
