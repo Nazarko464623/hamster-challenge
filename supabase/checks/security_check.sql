@@ -46,14 +46,15 @@ begin
     ('battle_status()', to_regprocedure('public.battle_status(timestamptz,timestamptz,timestamptz)') is not null),
     ('battles_with_status', to_regclass('public.battles_with_status') is not null),
     ('enforce_rate_limit()', exists (select 1 from pg_proc where proname = 'enforce_rate_limit')),
-    ('is_safe_storage_path()', exists (select 1 from pg_proc where proname = 'is_safe_storage_path'))
+    ('is_safe_storage_path()', exists (select 1 from pg_proc where proname = 'is_safe_storage_path')),
+    ('is_own_avatar_url()', exists (select 1 from pg_proc where proname = 'is_own_avatar_url'))
   ) as v(o, ok);
 
   insert into security_check(area, check_name, result, details)
   select 'Structure', 'Trigger exists: ' || tg,
          case when exists (select 1 from pg_trigger where tgname = tg and not tgisinternal) then 'PASS' else 'FAIL' end,
          ''
-  from unnest(array['prepare_new_battle', 'check_new_battle_entry', 'check_new_message']) as tg;
+  from unnest(array['prepare_new_battle', 'check_new_battle_entry', 'check_new_message', 'check_avatar_url']) as tg;
 
   insert into security_check(area, check_name, result, details)
   values ('Structure', 'Votes only in Voting stage (policy)',
@@ -271,6 +272,42 @@ begin
         results := results || array['Votes', 'Voting closes after 24 hours', 'PASS', ''];
       end;
     end if;
+
+    -- avatar links (SCRUM-62), saved the way Supabase Auth saves a player's user data
+    execute 'reset role';
+
+    update auth.users
+    set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb)
+      || jsonb_build_object('avatar_url', 'https://tracker.example.com/pixel.gif')
+    where id = u1;
+    results := results || array['Avatars', 'Avatar cannot be a link to another website',
+      case when (select raw_user_meta_data ->> 'avatar_url' from auth.users where id = u1) is null
+           then 'PASS' else 'FAIL' end, ''];
+
+    update auth.users
+    set raw_user_meta_data = raw_user_meta_data
+      || jsonb_build_object('avatar_url', url_prefix || u2::text || '/avatars/security-check.jpg')
+    where id = u1;
+    results := results || array['Avatars', 'Avatar cannot be another player''s photo',
+      case when (select raw_user_meta_data ->> 'avatar_url' from auth.users where id = u1) is null
+           then 'PASS' else 'FAIL' end, ''];
+
+    update auth.users
+    set raw_user_meta_data = raw_user_meta_data
+      || jsonb_build_object('avatar_url', url_prefix || u1::text || '/avatars/../entries/security-check.jpg')
+    where id = u1;
+    results := results || array['Avatars', 'Avatar link cannot contain ../',
+      case when (select raw_user_meta_data ->> 'avatar_url' from auth.users where id = u1) is null
+           then 'PASS' else 'FAIL' end, ''];
+
+    update auth.users
+    set raw_user_meta_data = raw_user_meta_data
+      || jsonb_build_object('avatar_url', url_prefix || u1::text || '/avatars/security-check.jpg')
+    where id = u1;
+    results := results || array['Avatars', 'Player can set their own uploaded avatar',
+      case when (select raw_user_meta_data ->> 'avatar_url' from auth.users where id = u1)
+                = url_prefix || u1::text || '/avatars/security-check.jpg'
+           then 'PASS' else 'FAIL' end, ''];
 
     -- throw everything away
     raise exception using errcode = 'P0X01', message = 'rollback security check data';
