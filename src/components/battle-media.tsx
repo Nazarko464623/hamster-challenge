@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 export type BattleMediaType = 'image' | 'video';
@@ -8,17 +9,33 @@ export function BattleMedia({
   source,
   mediaType,
   style,
+  fallback,
 }: {
   source: string;
   mediaType: BattleMediaType;
   style?: StyleProp<ViewStyle>;
+  fallback?: ReactNode;
 }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [source, mediaType]);
+
   return (
     <View style={[styles.container, style]}>
-      {mediaType === 'video' ? (
+      {failed && fallback ? (
+        fallback
+      ) : mediaType === 'video' ? (
         <BattleVideo source={source} />
       ) : (
-        <Image accessibilityLabel="Battle entry" contentFit="cover" source={{ uri: source }} style={styles.media} />
+        <Image
+          accessibilityLabel="Battle entry"
+          contentFit="cover"
+          onError={() => setFailed(true)}
+          source={{ uri: source }}
+          style={styles.media}
+        />
       )}
     </View>
   );

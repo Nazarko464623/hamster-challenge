@@ -21,7 +21,7 @@ import { BattleMedia, type BattleMediaType } from '@/components/battle-media';
 import { createBattleWithEntry, saveCreatedBattle, type UserBattle } from '@/lib/battles';
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { useI18n } from '@/components/language-provider';
-import { categoryLabel, formatDays, t } from '@/lib/i18n';
+import { categoryLabel, formatDays, t, type TranslationKey } from '@/lib/i18n';
 
 const categories = ['sport', 'photo', 'art', 'music', 'gaming', 'food', 'other'] as const;
 
@@ -72,10 +72,11 @@ export default function CreateScreen() {
 
     const result =
       source === 'camera'
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85 })
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85, base64: true })
         : await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ['images', 'videos'],
             quality: 0.85,
+            base64: true,
           });
     if (!result.canceled) {
       setArtwork(result.assets[0]);
@@ -100,6 +101,10 @@ export default function CreateScreen() {
     };
     const createdAt = new Date().toISOString();
     const endsAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+    const localArtworkUri =
+      artworkMediaType === 'image' && artwork.base64 && artwork.base64.length <= 1_500_000
+        ? `data:${artwork.mimeType || 'image/jpeg'};base64,${artwork.base64}`
+        : artwork.uri;
     const battle: UserBattle = {
       id: `created-${Date.now()}`,
       owner,
@@ -108,12 +113,12 @@ export default function CreateScreen() {
       icon: categoryIcons[category],
       rules: customCategory.trim(),
       time: `${durationDays} ${durationDays === 1 ? 'day' : 'days'}`,
-      artworkUrl: artwork.uri,
+      artworkUrl: localArtworkUri,
       artworkMediaType,
       entries: [{
         id: `local-entry-${Date.now()}`,
         creator: owner,
-        mediaUrl: artwork.uri,
+        mediaUrl: localArtworkUri,
         mediaType: artworkMediaType,
         likes: 0,
         dislikes: 0,
@@ -138,6 +143,7 @@ export default function CreateScreen() {
         customCategory: category === 'other' ? customCategory : undefined,
         durationDays,
         artworkUri: artwork.uri,
+        artworkAsset: artwork,
         mediaType: artworkMediaType,
         owner,
       });
@@ -145,10 +151,13 @@ export default function CreateScreen() {
       router.replace({ pathname: '/feed', params: { nickname: owner } });
     } catch (error) {
       console.error('Failed to create battle:', error);
+      const message = error instanceof Error ? error.message.toLowerCase() : '';
       setErrorMessage(
-        error instanceof Error && error.message.toLowerCase().includes('bucket not found')
+        message.includes('bucket not found')
           ? t('Battle media storage is missing. Run the battles migration in your Supabase project, then try again.')
-          : t('Could not create the battle. Please check your connection and try again.')
+          : message.includes('selected media') || message.includes('selected file')
+            ? t((error as Error).message as TranslationKey)
+            : t('Could not create the battle. Please check your connection and try again.')
       );
     } finally {
       setIsCreating(false);

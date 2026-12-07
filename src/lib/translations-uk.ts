@@ -148,6 +148,25 @@ export const uk = {
   'Unpin battle': 'Відкріпити батл',
   'Pin battle': 'Закріпити батл',
 
+  // Battle cards (SCRUM-54)
+  'Media preview': 'Попередній перегляд',
+  'Submit your best shot or clip before entries close and earn community votes.':
+    'Подайте найкраще фото чи відео до закриття подачі і збирайте голоси спільноти.',
+  'Entries are locked. Swipe through submissions and vote for the best one.':
+    'Подачу закрито. Гортайте роботи і голосуйте за найкращу.',
+  'Voting has wrapped up. Check out the winning entry and final standings.':
+    'Голосування завершено. Погляньте на роботу-переможця і підсумкові місця.',
+  Leader: 'Лідер',
+  'Host: {name}': 'Організатор: {name}',
+  'Show less': 'Згорнути',
+  'Show more': 'Показати більше',
+  'show less': 'згорнути',
+  'more......': 'більше...',
+  In: 'Ви в грі',
+  'Could not read the selected media file.': 'Не вдалося прочитати вибраний файл.',
+  'Selected media file is unavailable or corrupted.': 'Вибраний файл недоступний або пошкоджений.',
+  'Selected file did not return valid image or video data.': 'Вибраний файл не схожий на фото чи відео.',
+
   // Messages
   'Could not load messages. Check your connection and try again.':
     'Не вдалося завантажити повідомлення. Перевірте з’єднання і спробуйте ще раз.',
