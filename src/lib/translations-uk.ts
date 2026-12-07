@@ -167,6 +167,30 @@ export const uk = {
   'Selected media file is unavailable or corrupted.': 'Вибраний файл недоступний або пошкоджений.',
   'Selected file did not return valid image or video data.': 'Вибраний файл не схожий на фото чи відео.',
 
+  // Password reset (SCRUM-63)
+  'forgot password?': 'забули пароль?',
+  'Reset password': 'Відновлення пароля',
+  'New password': 'Новий пароль',
+  'Enter the email of your account. We will send a code to reset the password.':
+    'Введіть пошту свого акаунта. Ми надішлемо код, щоб змінити пароль.',
+  'Type the code from the letter sent to {email}. You can also just open the link in the letter on this phone.':
+    'Введіть код з листа, надісланого на {email}. Або просто відкрийте посилання з листа на цьому телефоні.',
+  'Code from the letter': 'Код з листа',
+  'Send the letter again': 'Надіслати лист ще раз',
+  'Come up with a new password for your account.': 'Придумайте новий пароль для свого акаунта.',
+  'Send code': 'Надіслати код',
+  'Check code': 'Перевірити код',
+  'Save new password': 'Зберегти новий пароль',
+  'If this email has an account, we sent a letter with a code to it.':
+    'Якщо з цією поштою є акаунт, ми надіслали на неї лист із кодом.',
+  'Could not send the letter. Please try again.': 'Не вдалося надіслати лист. Спробуйте ще раз.',
+  'Enter the code from the letter.': 'Введіть код з листа.',
+  'The code is wrong or has expired.': 'Код неправильний або застарів.',
+  'This link has expired. Ask for a new code.': 'Посилання застаріло. Попросіть новий код.',
+  'The new password must be different from the old one.': 'Новий пароль має відрізнятися від старого.',
+  'Could not save the new password. Ask for a new code and try again.':
+    'Не вдалося зберегти новий пароль. Попросіть новий код і спробуйте ще раз.',
+
   // Messages
   'Could not load messages. Check your connection and try again.':
     'Не вдалося завантажити повідомлення. Перевірте з’єднання і спробуйте ще раз.',
