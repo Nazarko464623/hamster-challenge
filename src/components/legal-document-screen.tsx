@@ -4,11 +4,13 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useThemedStyles } from '@/components/app-theme-provider';
-import { LEGAL_UPDATED, type LegalDocument } from '@/lib/legal';
+import { useI18n } from '@/components/language-provider';
+import { getLegalUpdated, type LegalDocument } from '@/lib/legal';
 
 export function LegalDocumentScreen({ document }: { document: LegalDocument }) {
   const styles = useThemedStyles(baseStyles);
   const insets = useSafeAreaInsets();
+  const { t, language } = useI18n();
   const goBack = () => {
     if (router.canGoBack()) {
       router.back();
@@ -23,7 +25,7 @@ export function LegalDocumentScreen({ document }: { document: LegalDocument }) {
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) + 8 }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={t('Go back')}
           hitSlop={8}
           onPress={goBack}
           style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
@@ -36,7 +38,7 @@ export function LegalDocumentScreen({ document }: { document: LegalDocument }) {
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 24 }]}
         showsVerticalScrollIndicator={false}>
-        <Text style={styles.updated}>Last updated: {LEGAL_UPDATED}</Text>
+        <Text style={styles.updated}>{t('Last updated: {date}', { date: getLegalUpdated(language) })}</Text>
         <Text style={styles.intro}>{document.intro}</Text>
         {document.sections.map((section) => (
           <View key={section.title} style={styles.section}>

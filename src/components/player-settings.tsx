@@ -24,6 +24,9 @@ import {
 } from '@/lib/player-settings';
 import { supabase } from '@/lib/supabase';
 import { themeColor, useAppTheme, useThemedStyles, type ThemeMode } from '@/components/app-theme-provider';
+import { LanguagePicker } from '@/components/language-picker';
+import { useI18n } from '@/components/language-provider';
+import type { Language } from '@/lib/i18n';
 
 type PlayerSettingsProps = {
   displayName: string;
@@ -42,6 +45,8 @@ export function PlayerSettings({
 }: PlayerSettingsProps) {
   const styles = useThemedStyles(baseStyles);
   const { mode, ready: themeReady, setMode, loadError } = useAppTheme();
+  const { t, language, setLanguage } = useI18n();
+  const [languageMessage, setLanguageMessage] = useState('');
   const [name, setName] = useState(displayName);
   const [tags, setTags] = useState(initialTags ?? '');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
@@ -75,7 +80,7 @@ export function PlayerSettings({
       .catch((error: unknown) => {
         console.error('Failed to load player preferences:', error);
         if (active) {
-          setSettingsMessage('Could not load saved preferences. You can still update them.');
+          setSettingsMessage(t('Could not load saved preferences. You can still update them.'));
         }
       })
       .finally(() => {
@@ -145,14 +150,14 @@ export function PlayerSettings({
         };
         setSoundEnabled(previousPreferences.soundEnabled);
       }
-      setSettingsMessage('Could not save this preference. Please try again.');
+      setSettingsMessage(t('Could not save this preference. Please try again.'));
     }
   };
 
   const saveName = async () => {
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setNameMessage('Enter a player name before saving.');
+      setNameMessage(t('Enter a player name before saving.'));
       return;
     }
 
@@ -176,15 +181,15 @@ export function PlayerSettings({
       } catch (error) {
         console.error('Failed to move player battle data after renaming:', error);
         onNameSaved(trimmedName);
-        setNameMessage('Your name was saved, but some local battle data could not be moved.');
+        setNameMessage(t('Your name was saved, but some local battle data could not be moved.'));
         return;
       }
 
       onNameSaved(trimmedName);
-      setNameMessage('Player name saved to your account.');
+      setNameMessage(t('Player name saved to your account.'));
     } catch (error) {
       console.error('Failed to save player name:', error);
-      setNameMessage('Could not save your player name. Please try again.');
+      setNameMessage(t('Could not save your player name. Please try again.'));
     } finally {
       setSavingName(false);
     }
@@ -207,10 +212,10 @@ export function PlayerSettings({
 
       setTags(formatted);
       onTagsSaved?.(formatted);
-      setTagsMessage(formatted ? 'Profile tags saved.' : 'Profile tags cleared.');
+      setTagsMessage(formatted ? t('Profile tags saved.') : t('Profile tags cleared.'));
     } catch (error) {
       console.error('Failed to save profile tags:', error);
-      setTagsMessage('Could not save your profile tags. Please try again.');
+      setTagsMessage(t('Could not save your profile tags. Please try again.'));
     } finally {
       setSavingTags(false);
     }
@@ -229,9 +234,18 @@ export function PlayerSettings({
       router.replace('/');
     } catch (error) {
       console.error('Failed to sign out:', error);
-      setLogoutMessage('Could not log out. Please try again.');
+      setLogoutMessage(t('Could not log out. Please try again.'));
     } finally {
       setSigningOut(false);
+    }
+  };
+
+  const updateLanguage = async (nextLanguage: Language) => {
+    setLanguageMessage('');
+    try {
+      await setLanguage(nextLanguage);
+    } catch {
+      setLanguageMessage(t('The language changed, but could not be saved for the next launch.'));
     }
   };
 
@@ -242,7 +256,7 @@ export function PlayerSettings({
       await setMode(enabled ? 'dark' : 'light');
     } catch (error) {
       console.error('Failed to save appearance preference:', error);
-      setAppearanceMessage('Could not save your appearance preference. Please try again.');
+      setAppearanceMessage(t('Could not save your appearance preference. Please try again.'));
     } finally {
       setSavingTheme(false);
     }
@@ -257,7 +271,7 @@ export function PlayerSettings({
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back to profile"
+          accessibilityLabel={t('Back to profile')}
           hitSlop={8}
           onPress={onClose}
           style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
@@ -269,17 +283,26 @@ export function PlayerSettings({
           />
         </Pressable>
         <View>
-          <Text style={styles.title}>Settings</Text>
-          <Text style={styles.subtitle}>Make your space feel like yours</Text>
+          <Text style={styles.title}>{t('Settings')}</Text>
+          <Text style={styles.subtitle}>{t('Make your space feel like yours')}</Text>
         </View>
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Appearance</Text>
+        <Text style={styles.sectionTitle}>{t('Language')}</Text>
+        <View style={styles.languageCard}>
+          <Text style={styles.preferenceDescription}>{t('Choose the language of the app')}</Text>
+          <LanguagePicker value={language} onChange={updateLanguage} style={styles.languagePicker} />
+          {languageMessage ? <Text style={styles.message}>{languageMessage}</Text> : null}
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>{t('Appearance')}</Text>
         <View style={styles.preferencesCard}>
           <PreferenceRow
-            title="Dark theme"
-            description="Black and orange; switch off for blue and white"
+            title={t('Dark theme')}
+            description={t('Black and orange; switch off for blue and white')}
             enabled={mode === 'dark'}
             disabled={savingTheme || !themeReady}
             mode={mode}
@@ -292,18 +315,18 @@ export function PlayerSettings({
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Your account</Text>
+        <Text style={styles.sectionTitle}>{t('Your account')}</Text>
         <View style={styles.nameCard}>
-          <Text style={styles.fieldLabel}>Player name</Text>
+          <Text style={styles.fieldLabel}>{t('Player name')}</Text>
           <TextInput
-            accessibilityLabel="Player name"
+            accessibilityLabel={t('Player name')}
             autoCapitalize="words"
             maxLength={32}
             onChangeText={(value) => {
               setName(value);
               setNameMessage('');
             }}
-            placeholder="Your player name"
+            placeholder={t('Your player name')}
             placeholderTextColor="#999999"
             returnKeyType="done"
             style={styles.nameInput}
@@ -311,29 +334,29 @@ export function PlayerSettings({
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Save player name"
+            accessibilityLabel={t('Save player name')}
             disabled={savingName}
             onPress={saveName}
             style={({ pressed }) => [
               styles.saveButton,
               (pressed || savingName) && styles.pressed,
             ]}>
-            <Text style={styles.saveButtonText}>{savingName ? 'Saving…' : 'Save name'}</Text>
+            <Text style={styles.saveButtonText}>{savingName ? t('Saving…') : t('Save name')}</Text>
           </Pressable>
           {nameMessage ? <Text style={styles.message}>{nameMessage}</Text> : null}
         </View>
 
         <View style={[styles.nameCard, { marginTop: 14 }]}>
-          <Text style={styles.fieldLabel}>Profile tags</Text>
+          <Text style={styles.fieldLabel}>{t('Profile tags')}</Text>
           <TextInput
-            accessibilityLabel="Profile tags"
+            accessibilityLabel={t('Profile tags')}
             autoCapitalize="none"
             maxLength={64}
             onChangeText={(value) => {
               setTags(value);
               setTagsMessage('');
             }}
-            placeholder="#your teg"
+            placeholder={t('#your tag')}
             placeholderTextColor="#999999"
             returnKeyType="done"
             style={styles.nameInput}
@@ -341,25 +364,25 @@ export function PlayerSettings({
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Save profile tags"
+            accessibilityLabel={t('Save profile tags')}
             disabled={savingTags}
             onPress={saveTags}
             style={({ pressed }) => [
               styles.saveButton,
               (pressed || savingTags) && styles.pressed,
             ]}>
-            <Text style={styles.saveButtonText}>{savingTags ? 'Saving…' : 'Save tags'}</Text>
+            <Text style={styles.saveButtonText}>{savingTags ? t('Saving…') : t('Save tags')}</Text>
           </Pressable>
           {tagsMessage ? <Text style={styles.message}>{tagsMessage}</Text> : null}
         </View>
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Preferences</Text>
+        <Text style={styles.sectionTitle}>{t('Preferences')}</Text>
         <View style={styles.preferencesCard}>
           <PreferenceRow
-            title="Challenge notifications"
-            description="Keep challenge updates enabled"
+            title={t('Challenge notifications')}
+            description={t('Keep challenge updates enabled')}
             enabled={notificationsEnabled}
             disabled={!preferencesReady}
             mode={mode}
@@ -367,8 +390,8 @@ export function PlayerSettings({
           />
           <View style={styles.divider} />
           <PreferenceRow
-            title="Sound effects"
-            description="Play sounds during battles"
+            title={t('Sound effects')}
+            description={t('Play sounds during battles')}
             enabled={soundEnabled}
             disabled={!preferencesReady}
             mode={mode}
@@ -380,7 +403,7 @@ export function PlayerSettings({
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Log out"
+        accessibilityLabel={t('Log out')}
         disabled={signingOut}
         onPress={logout}
         style={({ pressed }) => [styles.logoutButton, pressed && styles.logoutPressed]}>
@@ -390,7 +413,7 @@ export function PlayerSettings({
           tintColor="#B84235"
           style={styles.logoutIcon}
         />
-        <Text style={styles.logoutText}>{signingOut ? 'Logging out…' : 'Log out'}</Text>
+        <Text style={styles.logoutText}>{signingOut ? t('Logging out…') : t('Log out')}</Text>
       </Pressable>
       {logoutMessage ? <Text style={styles.logoutMessage}>{logoutMessage}</Text> : null}
     </ScrollView>
@@ -531,6 +554,16 @@ const baseStyles = StyleSheet.create({
     color: '#F5A047',
     fontSize: 12,
     lineHeight: 17,
+  },
+  languageCard: {
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#49321F',
+    borderRadius: 22,
+    backgroundColor: '#202020',
+  },
+  languagePicker: {
+    marginTop: 12,
   },
   preferencesCard: {
     paddingHorizontal: 16,

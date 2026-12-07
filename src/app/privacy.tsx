@@ -1,6 +1,8 @@
+import { useI18n } from '@/components/language-provider';
 import { LegalDocumentScreen } from '@/components/legal-document-screen';
-import { PRIVACY_POLICY } from '@/lib/legal';
+import { getLegalDocument } from '@/lib/legal';
 
 export default function PrivacyScreen() {
-  return <LegalDocumentScreen document={PRIVACY_POLICY} />;
+  const { language } = useI18n();
+  return <LegalDocumentScreen document={getLegalDocument('privacy', language)} />;
 }
