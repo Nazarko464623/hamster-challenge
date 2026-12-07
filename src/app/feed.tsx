@@ -2256,14 +2256,19 @@ function ProfileContent({
         <Text style={styles.leaderboardMessage}>Loading your battle stats…</Text>
       ) : null}
       <View style={styles.achievementsCard}>
-        {achievements.map((achievement) => (
-          <AchievementBadge
-            key={achievement.label}
-            icon={achievement.icon}
-            label={achievement.label}
-            unlocked={achievement.unlocked}
-          />
-        ))}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.achievementsContent}>
+          {achievements.map((achievement) => (
+            <AchievementBadge
+              key={achievement.label}
+              icon={achievement.icon}
+              label={achievement.label}
+              unlocked={achievement.unlocked}
+            />
+          ))}
+        </ScrollView>
       </View>
 
       <View style={styles.pinnedPhotosHeader}>
@@ -2694,21 +2699,21 @@ const baseStyles = StyleSheet.create({
     fontWeight: '600',
   },
   achievementsCard: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-start',
-    rowGap: 18,
-    paddingHorizontal: 10,
-    paddingVertical: 16,
+    height: 108,
     borderWidth: 1,
     borderColor: '#49321F',
     borderRadius: 24,
     backgroundColor: '#202020',
   },
+  achievementsContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
   achievementBadge: {
-    flexBasis: '25%',
-    flexGrow: 0,
-    flexShrink: 0,
+    width: 72,
     alignItems: 'center',
   },
   achievementIconWrap: {
