@@ -42,12 +42,13 @@ import {
 } from '@/lib/player-settings';
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { BattleMedia } from '@/components/battle-media';
+import { useI18n } from '@/components/language-provider';
 import {
-  BATTLE_STATUS_LABELS,
   BattleClosedError,
   addBattleEntry,
   describeBattleStatus,
   getBattleStatus,
+  getBattleStatusLabel,
   getBattleStandings,
   getBattleWinners,
   getMineData,
@@ -74,6 +75,15 @@ import {
   type ChatContact,
   type DirectMessage,
 } from '@/lib/messages';
+import {
+  categoryLabel,
+  formatBattleTime,
+  formatPlayers,
+  formatPoints,
+  getLocale,
+  t,
+  type TranslationKey,
+} from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
 
 const feedTabs = [
@@ -99,7 +109,7 @@ const feedTabs = [
     id: 'profile',
     label: 'Profile',
   },
-] as const;
+] as const satisfies readonly { id: string; label: TranslationKey; symbol?: object }[];
 
 type FeedTabId = (typeof feedTabs)[number]['id'];
 type BattleStatus = 'live' | 'ended' | 'mine';
@@ -110,6 +120,8 @@ const battleCategories: BattleCategory[] = ['All', 'Sports', 'Art', 'Photo'];
 export default function FeedScreen() {
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
+  // Re-renders the whole feed (all tabs below) when the language changes in Settings.
+  useI18n();
   const [activeTab, setActiveTab] = useState<FeedTabId>('home');
   const [battleStatus, setBattleStatus] = useState<BattleStatus>('live');
   const [pinnedBattleIds, setPinnedBattleIds] = useState<string[]>([]);
@@ -424,13 +436,13 @@ export default function FeedScreen() {
             <Pressable
               key={tab.id}
               accessibilityRole="button"
-              accessibilityLabel={tab.label}
+              accessibilityLabel={t(tab.label)}
               accessibilityState={{ selected: isActive }}
               onPress={() => handleTabPress(tab.id)}
               style={styles.tabButton}>
               {tab.id === 'create' ? (
                 <View style={styles.createButton}>
-                  <Svg width={34} height={34} viewBox="0 0 48 48" accessibilityLabel="Create">
+                  <Svg width={34} height={34} viewBox="0 0 48 48" accessibilityLabel={t('Create')}>
                     <Path
                       d="M24 13v22M13 24h22"
                       fill="none"
@@ -459,7 +471,7 @@ function BattleStageBadge({ stage }: { stage: BattleStage }) {
   const styles = useThemedStyles(baseStyles);
   return (
     <View
-      accessibilityLabel={`Status: ${BATTLE_STATUS_LABELS[stage]}`}
+      accessibilityLabel={t('Status: {status}', { status: getBattleStatusLabel(stage) })}
       style={[
         styles.battleStageBadge,
         stage === 'active' && styles.battleStageBadgeActive,
@@ -478,7 +490,7 @@ function BattleStageBadge({ stage }: { stage: BattleStage }) {
           stage === 'active' && styles.battleStageTextActive,
           stage === 'ended' && styles.battleStageTextEnded,
         ]}>
-        {BATTLE_STATUS_LABELS[stage]}
+        {getBattleStatusLabel(stage)}
       </Text>
     </View>
   );
@@ -512,7 +524,7 @@ function UserAvatar({
         source={{ uri }}
         contentFit="cover"
         onError={() => setFailedUri(uri)}
-        accessibilityLabel={`${name} avatar`}
+        accessibilityLabel={t('{name} avatar', { name })}
         style={[
           {
             width: size,
@@ -583,7 +595,7 @@ function LeaderboardContent({
         }
       } catch {
         if (active) {
-          setError('Could not load the leaderboard. Please try again later.');
+          setError(t('Could not load the leaderboard. Please try again later.'));
         }
       } finally {
         if (active) {
@@ -623,13 +635,13 @@ function LeaderboardContent({
       contentContainerStyle={styles.leaderboardContent}
       showsVerticalScrollIndicator={false}>
       <View style={styles.pageHeading}>
-        <Text style={styles.pageTitle}>Leaderboard</Text>
-        <Text style={styles.pageSubtitle}>A little friendly competition</Text>
+        <Text style={styles.pageTitle}>{t('Leaderboard')}</Text>
+        <Text style={styles.pageSubtitle}>{t('A little friendly competition')}</Text>
       </View>
 
       <View style={styles.periodSwitch}>
         <PeriodButton
-          title="This week"
+          title={t('This week')}
           selected={period === 'week'}
           onPress={() => {
             if (period !== 'week') {
@@ -639,7 +651,7 @@ function LeaderboardContent({
           }}
         />
         <PeriodButton
-          title="All time"
+          title={t('All time')}
           selected={period === 'all-time'}
           onPress={() => {
             if (period !== 'all-time') {
@@ -651,9 +663,9 @@ function LeaderboardContent({
       </View>
 
       {error ? <Text style={styles.leaderboardMessage}>{error}</Text> : null}
-      {loading ? <Text style={styles.leaderboardMessage}>Loading leaderboard…</Text> : null}
+      {loading ? <Text style={styles.leaderboardMessage}>{t('Loading leaderboard…')}</Text> : null}
       {!loading && !error && topPlayers.length === 0 ? (
-        <Text style={styles.leaderboardMessage}>No active players yet.</Text>
+        <Text style={styles.leaderboardMessage}>{t('No active players yet.')}</Text>
       ) : null}
       <View style={styles.podium}>
         {podiumPlayers.map((player) => (
@@ -674,7 +686,7 @@ function LeaderboardContent({
             <Text style={styles.podiumName} numberOfLines={1}>
               {player.nickname}
             </Text>
-            <Text style={styles.podiumScore}>{player.score.toLocaleString()} pts</Text>
+            <Text style={styles.podiumScore}>{formatPoints(player.score)}</Text>
             <View
               style={[
                 styles.podiumStep,
@@ -695,22 +707,22 @@ function LeaderboardContent({
         <UserAvatar name={displayName} uri={userAvatar} size={38} style={{ marginRight: 10 }} />
         <View style={styles.rankPlayer}>
           <Text style={styles.rankPlayerName} numberOfLines={1}>
-            {displayName} <Text style={styles.youLabel}>· You</Text>
+            {displayName} <Text style={styles.youLabel}>· {t('You')}</Text>
           </Text>
           <Text style={styles.rankPlayerSubtext}>
             {loading
-              ? 'Loading your rank…'
+              ? t('Loading your rank…')
               : error
-                ? 'Leaderboard unavailable'
+                ? t('Leaderboard unavailable')
                 : currentPlayer
-                  ? 'Active in the last 30 days'
-                  : 'Not on the active leaderboard'}
+                  ? t('Active in the last 30 days')
+                  : t('Not on the active leaderboard')}
           </Text>
         </View>
-        <Text style={styles.rankPoints}>{(currentPlayer?.score ?? 0).toLocaleString()} pts</Text>
+        <Text style={styles.rankPoints}>{formatPoints(currentPlayer?.score ?? 0)}</Text>
       </View>
 
-      <Text style={styles.listHeading}>Active players</Text>
+      <Text style={styles.listHeading}>{t('Active players')}</Text>
       <View style={styles.rankingList}>
         {otherPlayers.map((player) => (
           <View key={player.id} style={styles.rankingRow}>
@@ -719,7 +731,7 @@ function LeaderboardContent({
               <Text style={styles.rankingInitial}>{player.nickname.slice(0, 1)}</Text>
             </View>
             <Text style={styles.rankingName}>{player.nickname}</Text>
-            <Text style={styles.rankingScore}>{player.score.toLocaleString()} pts</Text>
+            <Text style={styles.rankingScore}>{formatPoints(player.score)}</Text>
           </View>
         ))}
       </View>
@@ -791,8 +803,8 @@ function HomeContent({
     if (!permission.granted) {
       setParticipationError(
         source === 'camera'
-          ? 'Camera permission is needed to take a photo.'
-          : 'Media library permission is needed to choose a photo or video.'
+          ? t('Camera permission is needed to take a photo.')
+          : t('Media library permission is needed to choose a photo or video.')
       );
       return;
     }
@@ -816,11 +828,11 @@ function HomeContent({
       setParticipationError(null);
     } catch (error) {
       if (error instanceof BattleClosedError) {
-        setParticipationError('Entries are closed. This battle is already in voting.');
+        setParticipationError(t('Entries are closed. This battle is already in voting.'));
         return;
       }
       console.error('Failed to add battle entry:', error);
-      setParticipationError('Could not upload your entry. Please try again.');
+      setParticipationError(t('Could not upload your entry. Please try again.'));
     }
   };
 
@@ -836,19 +848,19 @@ function HomeContent({
       <View style={styles.battlesHeader}>
         <View style={styles.battlesHeaderTitleRow}>
           <UserAvatar name={displayName} uri={userAvatar} size={36} />
-          <Text style={styles.battlesTitle}>Battles</Text>
+          <Text style={styles.battlesTitle}>{t('Battles')}</Text>
         </View>
       </View>
 
       <View style={styles.battleFilters}>
         {(['live', 'ended', 'mine'] as const).map((filter) => {
           const selected = status === filter;
-          const title = filter === 'live' ? 'Live' : filter === 'ended' ? 'Ended' : 'Mine';
+          const title = filter === 'live' ? t('Live') : filter === 'ended' ? t('Ended') : t('Mine');
           return (
             <Pressable
               key={filter}
               accessibilityRole="button"
-              accessibilityLabel={`${title} battles`}
+              accessibilityLabel={t('{filter} battles', { filter: title })}
               accessibilityState={{ selected }}
               onPress={() => onStatusChange(filter)}
               style={[styles.battleFilter, selected && styles.selectedBattleFilter]}>
@@ -886,7 +898,7 @@ function HomeContent({
                     styles.battleCategoryFilterText,
                     selected && styles.selectedBattleCategoryFilterText,
                   ]}>
-                  {category}
+                  {categoryLabel(category)}
                 </Text>
               </Pressable>
             );
@@ -907,7 +919,7 @@ function HomeContent({
             <View style={styles.battleTagRow}>
               <View style={styles.battleCategory}>
                 <Text style={styles.battleCategoryIcon}>{battle.icon}</Text>
-                <Text style={styles.battleCategoryText}>{battle.category}</Text>
+                <Text style={styles.battleCategoryText}>{categoryLabel(battle.category)}</Text>
               </View>
               <BattleStageBadge stage={stage} />
             </View>
@@ -921,7 +933,7 @@ function HomeContent({
             </View>
           </View>
           <Text style={styles.battleTitle}>{battle.title}</Text>
-           {'owner' in battle && <Text style={styles.battleOwner}>Created by {battle.owner}</Text>}
+           {'owner' in battle && <Text style={styles.battleOwner}>{t('Created by {name}', { name: battle.owner })}</Text>}
            {'entries' in battle && battle.entries && battle.entries.length > 0 && (
              <BattleEntries
                entries={battle.entries}
@@ -941,8 +953,8 @@ function HomeContent({
                accessibilityRole="button"
                accessibilityLabel={
                  'joined' in battle && battle.joined
-                   ? `Entry submitted for ${battle.title}`
-                   : `Join ${battle.title}`
+                   ? t('Entry submitted for {title}', { title: battle.title })
+                   : t('Join {title}', { title: battle.title })
                }
                accessibilityState={{ disabled: 'joined' in battle && battle.joined }}
                disabled={'joined' in battle && battle.joined}
@@ -960,17 +972,17 @@ function HomeContent({
                    styles.joinButtonText,
                    'joined' in battle && battle.joined && styles.joinedBattleButtonText,
                  ]}>
-                 {'joined' in battle && battle.joined ? 'Entry submitted' : 'Join this battle'}
+                 {'joined' in battle && battle.joined ? t('Entry submitted') : t('Join this battle')}
                </Text>
              </Pressable>
            )}
           <View style={styles.battleMeta}>
             <Text style={styles.battleMetaText}>
-              ◷ {'endsAt' in battle ? describeBattleStatus(battle, now) : battle.time}
+              ◷ {'endsAt' in battle ? describeBattleStatus(battle, now) : formatBattleTime(battle.time)}
             </Text>
-            <Text style={styles.battleMetaText}>{battle.players} players</Text>
+            <Text style={styles.battleMetaText}>{formatPlayers(battle.players)}</Text>
             {'joined' in battle && battle.joined && (
-              <Text style={styles.battleJoined}>✓ You’re in</Text>
+              <Text style={styles.battleJoined}>✓ {t('You’re in')}</Text>
             )}
           </View>
         </View>
@@ -978,14 +990,14 @@ function HomeContent({
       })}
       {status === 'live' && visibleLiveBattles.length === 0 && (
         <View style={styles.emptyMineCard}>
-          <Text style={styles.emptyMineTitle}>No live battles</Text>
-          <Text style={styles.emptyMineText}>Create a battle or check back later.</Text>
+          <Text style={styles.emptyMineTitle}>{t('No live battles')}</Text>
+          <Text style={styles.emptyMineText}>{t('Create a battle or check back later.')}</Text>
         </View>
       )}
       {status === 'ended' && userEndedBattles.length === 0 && (
         <View style={styles.emptyMineCard}>
-          <Text style={styles.emptyMineTitle}>No completed battles</Text>
-          <Text style={styles.emptyMineText}>Final results will appear here after voting closes.</Text>
+          <Text style={styles.emptyMineTitle}>{t('No completed battles')}</Text>
+          <Text style={styles.emptyMineText}>{t('Final results will appear here after voting closes.')}</Text>
         </View>
       )}
       {status === 'ended' && userEndedBattles.map((battle) => (
@@ -1000,8 +1012,8 @@ function HomeContent({
       {status === 'mine' && mineBattlesCount === 0 && (
         <View style={styles.emptyMineCard}>
           <Text style={styles.emptyMineIcon}>📌</Text>
-          <Text style={styles.emptyMineTitle}>Your Mine is empty</Text>
-          <Text style={styles.emptyMineText}>Pin battles you want to find quickly, or create your own.</Text>
+          <Text style={styles.emptyMineTitle}>{t('Your Mine is empty')}</Text>
+          <Text style={styles.emptyMineText}>{t('Pin battles you want to find quickly, or create your own.')}</Text>
         </View>
       )}
       {status === 'mine' && mineLiveBattles.map((battle) => (
@@ -1009,12 +1021,12 @@ function HomeContent({
           <PinButton pinned onPress={() => onTogglePin(battle.id, false)} />
           <View style={styles.battleCategory}>
             <Text style={styles.battleCategoryIcon}>{battle.icon}</Text>
-            <Text style={styles.battleCategoryText}>{battle.category}</Text>
+            <Text style={styles.battleCategoryText}>{categoryLabel(battle.category)}</Text>
           </View>
           <Text style={styles.battleTitle}>{battle.title}</Text>
           <View style={styles.battleMeta}>
-            <Text style={styles.battleMetaText}>◷ {battle.time}</Text>
-            <Text style={styles.battleMetaText}>{battle.players} players</Text>
+            <Text style={styles.battleMetaText}>◷ {formatBattleTime(battle.time)}</Text>
+            <Text style={styles.battleMetaText}>{formatPlayers(battle.players)}</Text>
           </View>
         </View>
       ))}
@@ -1050,7 +1062,7 @@ function HomeContent({
           <View style={styles.participationSheet}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Cancel joining battle"
+              accessibilityLabel={t('Cancel joining battle')}
               onPress={() => {
                 setParticipationBattle(null);
                 setParticipationError(null);
@@ -1058,26 +1070,26 @@ function HomeContent({
               style={({ pressed }) => [styles.closeParticipationButton, pressed && { opacity: 0.75 }]}>
               <Text style={styles.closeParticipationText}>×</Text>
             </Pressable>
-            <Text style={styles.participationTitle}>Add your entry</Text>
+            <Text style={styles.participationTitle}>{t('Add your entry')}</Text>
             <Text style={styles.participationSubtitle}>{participationBattle?.title}</Text>
             {participationError && (
               <Text accessibilityRole="alert" style={styles.participationError}>{participationError}</Text>
             )}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Take entry photo"
+              accessibilityLabel={t('Take a photo')}
               onPress={() => chooseParticipationArtwork('camera')}
               style={({ pressed }) => [styles.participationAction, pressed && { opacity: 0.75 }]}>
               <Text style={styles.participationActionIcon}>⌾</Text>
-              <Text style={styles.participationActionText}>Camera</Text>
+              <Text style={styles.participationActionText}>{t('Camera')}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Choose entry from gallery"
+              accessibilityLabel={t('Choose from gallery')}
               onPress={() => chooseParticipationArtwork('gallery')}
               style={({ pressed }) => [styles.participationAction, pressed && { opacity: 0.75 }]}>
               <Text style={styles.participationActionIcon}>▧</Text>
-              <Text style={styles.participationActionText}>Photo or video from gallery</Text>
+              <Text style={styles.participationActionText}>{t('Photo or video from gallery')}</Text>
             </Pressable>
           </View>
         </View>
@@ -1100,9 +1112,9 @@ function BattleEntries({
 
   return (
     <View style={styles.entriesSection}>
-      <Text style={styles.entriesHeading}>Players’ entries · {entries.length}</Text>
+      <Text style={styles.entriesHeading}>{t('Players’ entries')} · {entries.length}</Text>
       {!votingOpen && (
-        <Text style={styles.votingClosedText}>Voting starts when entries close</Text>
+        <Text style={styles.votingClosedText}>{t('Voting starts when entries close')}</Text>
       )}
       <ScrollView
         horizontal
@@ -1118,7 +1130,7 @@ function BattleEntries({
         ))}
       </ScrollView>
       {entries.length > visibleEntries.length && (
-        <Text style={styles.moreEntriesText}>Showing {visibleEntries.length} recent entries</Text>
+        <Text style={styles.moreEntriesText}>{t('Showing {count} recent entries', { count: visibleEntries.length })}</Text>
       )}
     </View>
   );
@@ -1159,7 +1171,7 @@ function BattleEntryCard({
         <View style={styles.voteChoices}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Like ${entry.creator}'s entry`}
+            accessibilityLabel={t('Like the entry by {name}', { name: entry.creator })}
             accessibilityState={{ selected: entry.myVote === 'like', disabled: votePending }}
             disabled={votePending}
             onPress={() => void setVote('like')}
@@ -1173,7 +1185,7 @@ function BattleEntryCard({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Dislike ${entry.creator}'s entry`}
+            accessibilityLabel={t('Dislike the entry by {name}', { name: entry.creator })}
             accessibilityState={{ selected: entry.myVote === 'dislike', disabled: votePending }}
             disabled={votePending}
             onPress={() => void setVote('dislike')}
@@ -1195,7 +1207,7 @@ function BattleEntryCard({
           ♥ {entry.likes} · 👎 {entry.dislikes} · {entry.score >= 0 ? '+' : ''}{entry.score}
         </Text>
       )}
-      {voteError && <Text style={styles.voteError}>Couldn’t save vote</Text>}
+      {voteError && <Text style={styles.voteError}>{t('Couldn’t save vote')}</Text>}
     </View>
   );
 }
@@ -1217,7 +1229,7 @@ function CreatedBattleCard({
       <PinButton pinned onPress={() => onTogglePin(battle.id, false)} />
       <View style={styles.battleCategory}>
         <Text style={styles.battleCategoryIcon}>{battle.icon}</Text>
-        <Text style={styles.battleCategoryText}>{battle.category}</Text>
+        <Text style={styles.battleCategoryText}>{categoryLabel(battle.category)}</Text>
       </View>
       <Text style={styles.battleTitle}>{battle.title}</Text>
       {battle.artworkUrl && (
@@ -1229,7 +1241,7 @@ function CreatedBattleCard({
       )}
       <View style={styles.battleCreatorRow}>
         <UserAvatar name={battle.owner || displayName} uri={userAvatar} size={28} />
-        <Text style={styles.createdByText}>Created by you · {battle.time}</Text>
+        <Text style={styles.createdByText}>{t('Created by you')} · {formatBattleTime(battle.time)}</Text>
       </View>
       <View style={styles.battleStageRow}>
         <BattleStageBadge stage={getBattleStatus(battle)} />
@@ -1255,13 +1267,13 @@ function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
     (hasVotes && entries.length > 1 && entry.score === lowestScore ? 1 : 0);
   const scoreSummary = (entry: UserBattleEntry, place: number) => {
     const points = pointsFor(entry, place);
-    return `♥ ${entry.likes} · 👎 ${entry.dislikes} · Score ${entry.score >= 0 ? '+' : ''}${entry.score} · ${points >= 0 ? '+' : ''}${points} pts`;
+    return `♥ ${entry.likes} · 👎 ${entry.dislikes} · ${t('Score')} ${entry.score >= 0 ? '+' : ''}${entry.score} · ${points >= 0 ? '+' : ''}${formatPoints(points)}`;
   };
 
   if (entries.length === 0) {
     return (
       <View style={styles.resultsSection}>
-        <Text style={styles.resultsEmptyText}>Nobody submitted an entry, so there is no winner.</Text>
+        <Text style={styles.resultsEmptyText}>{t('Nobody submitted an entry, so there is no winner.')}</Text>
       </View>
     );
   }
@@ -1269,15 +1281,15 @@ function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
   if (winners.length === 0) {
     return (
       <View style={styles.resultsSection}>
-        <Text style={styles.resultsEmptyText}>Nobody voted, so there is no winner.</Text>
+        <Text style={styles.resultsEmptyText}>{t('Nobody voted, so there is no winner.')}</Text>
       </View>
     );
   }
 
   return (
-    <View style={styles.resultsSection} accessibilityLabel="Battle results">
+    <View style={styles.resultsSection} accessibilityLabel={t('Battle results')}>
       <Text style={styles.resultsHeading}>
-        {winners.length > 1 ? '🏆 Shared win' : '🏆 Winner'}
+        🏆 {winners.length > 1 ? t('Shared win') : t('Winner')}
       </Text>
       {winners.map((winner) => (
         <View key={winner.id} style={styles.winnerCard}>
@@ -1285,7 +1297,7 @@ function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
           <View style={styles.winnerInfo}>
             <Text numberOfLines={1} style={styles.winnerName}>
               {winner.creator}
-              {winner.isMine ? ' (you)' : ''}
+              {winner.isMine ? ` (${t('you')})` : ''}
             </Text>
             <Text style={styles.winnerVotes}>
               {scoreSummary(
@@ -1305,7 +1317,7 @@ function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
                 <Text style={styles.podiumPlace}>{PLACE_MEDALS[place - 1] ?? `${place}.`}</Text>
                 <Text numberOfLines={1} style={styles.podiumRowName}>
                   {entry.creator}
-                  {entry.isMine ? ' (you)' : ''}
+                  {entry.isMine ? ` (${t('you')})` : ''}
                 </Text>
                 <Text style={styles.podiumVotes}>{scoreSummary(entry, place)}</Text>
               </View>
@@ -1322,7 +1334,7 @@ function PinButton({ pinned, onPress }: { pinned: boolean; onPress: () => void }
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={pinned ? 'Unpin battle' : 'Pin battle'}
+      accessibilityLabel={pinned ? t('Unpin battle') : t('Pin battle')}
       accessibilityState={{ selected: pinned }}
       onPress={onPress}
       style={styles.pinButton}>
@@ -1424,7 +1436,7 @@ function ChatContent({
       setError('');
     } catch (loadError) {
       console.error('Failed to refresh messages:', loadError);
-      setError('Could not load messages. Check your connection and try again.');
+      setError(t('Could not load messages. Check your connection and try again.'));
     } finally {
       setLoading(false);
     }
@@ -1440,7 +1452,7 @@ function ChatContent({
         throw authError;
       }
       if (!data.user) {
-        setError('Sign in to view and send messages.');
+        setError(t('Sign in to view and send messages.'));
         setLoading(false);
         return;
       }
@@ -1448,7 +1460,7 @@ function ChatContent({
     }).catch((authError: unknown) => {
       console.error('Failed to get the signed-in user for messages:', authError);
       if (active) {
-        setError('Could not verify your account. Please sign in again.');
+        setError(t('Could not verify your account. Please sign in again.'));
         setLoading(false);
       }
     });
@@ -1487,7 +1499,7 @@ function ChatContent({
       .catch((loadError: unknown) => {
         console.error('Failed to load direct messages:', loadError);
         if (active) {
-          setChatError('Could not load this conversation. Check your connection and try again.');
+          setChatError(t('Could not load this conversation. Check your connection and try again.'));
         }
       })
       .finally(() => {
@@ -1501,7 +1513,7 @@ function ChatContent({
       .catch((readError: unknown) => {
         console.error('Failed to mark messages as read:', readError);
         if (active) {
-          setChatError('Messages loaded, but unread status could not be updated.');
+          setChatError(t('Messages loaded, but unread status could not be updated.'));
         }
       });
 
@@ -1531,7 +1543,7 @@ function ChatContent({
       await refreshMessagingData();
     } catch (sendError) {
       console.error('Failed to send direct message:', sendError);
-      setChatError('Message could not be sent. Please try again.');
+      setChatError(t('Message could not be sent. Please try again.'));
     } finally {
       setSending(false);
     }
@@ -1549,7 +1561,7 @@ function ChatContent({
             <View style={styles.chatHeaderLeft}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Back to messages"
+                accessibilityLabel={t('Back to messages')}
                 onPress={() => {
                   selectedChatIdRef.current = null;
                   setLoadingMessages(false);
@@ -1570,7 +1582,7 @@ function ChatContent({
               />
               <View style={styles.chatHeaderInfo}>
                 <Text style={styles.chatHeaderName}>{conversationName}</Text>
-                <Text style={styles.chatOnline}>Direct messages</Text>
+                <Text style={styles.chatOnline}>{t('Direct messages')}</Text>
               </View>
             </View>
             <UserAvatar name={displayName} uri={activeAvatar} size={36} />
@@ -1582,9 +1594,9 @@ function ChatContent({
             contentContainerStyle={styles.messageList}
             onContentSizeChange={() => messageListRef.current?.scrollToEnd({ animated: true })}
             showsVerticalScrollIndicator={false}>
-            {loadingMessages ? <Text style={styles.chatStatus}>Loading conversation…</Text> : null}
+            {loadingMessages ? <Text style={styles.chatStatus}>{t('Loading conversation…')}</Text> : null}
             {!loadingMessages && messages.length === 0 ? (
-              <Text style={styles.chatStatus}>Send a message to start the conversation.</Text>
+              <Text style={styles.chatStatus}>{t('Send a message to start the conversation.')}</Text>
             ) : null}
             {messages.map((message) => {
               const outgoing = Boolean(userId && message.senderId === userId);
@@ -1643,9 +1655,9 @@ function ChatContent({
           {chatError ? <Text style={styles.chatError}>{chatError}</Text> : null}
           <View style={styles.composer}>
             <TextInput
-              accessibilityLabel="Write a message"
+              accessibilityLabel={t('Write a message')}
               maxLength={4000}
-              placeholder="Write a message..."
+              placeholder={t('Write a message...')}
               placeholderTextColor={themeColor('#999999', mode)}
               returnKeyType="send"
               onChangeText={setDraft}
@@ -1655,7 +1667,7 @@ function ChatContent({
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Send message"
+              accessibilityLabel={t('Send message')}
               disabled={!draft.trim() || sending}
               onPress={() => void sendMessage()}
               style={[
@@ -1692,23 +1704,23 @@ function ChatContent({
       showsVerticalScrollIndicator={false}>
       <View style={styles.pageHeading}>
         <View style={styles.chatHeaderTopRow}>
-          <Text style={styles.pageTitle}>Messages</Text>
+          <Text style={styles.pageTitle}>{t('Messages')}</Text>
           <UserAvatar name={displayName} uri={activeAvatar} size={38} />
         </View>
-        <Text style={styles.pageSubtitle}>Keep the conversation going</Text>
+        <Text style={styles.pageSubtitle}>{t('Keep the conversation going')}</Text>
       </View>
 
       <View style={styles.chatSearch}>
         <SymbolView
-          accessibilityLabel="Search messages"
+          accessibilityLabel={t('Search messages')}
           name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }}
           size={19}
           tintColor={themeColor('#F28C28', mode, 'tintColor')}
           style={styles.chatSearchIcon}
         />
         <TextInput
-          accessibilityLabel="Search conversations"
-          placeholder="Search messages"
+          accessibilityLabel={t('Search conversations')}
+          placeholder={t('Search messages')}
           placeholderTextColor={themeColor('#999999', mode)}
           onChangeText={setSearch}
           style={styles.chatSearchInput}
@@ -1718,12 +1730,12 @@ function ChatContent({
 
       <View style={styles.chatFilters}>
         <PeriodButton
-          title="All"
+          title={t('All')}
           selected={filter === 'all'}
           onPress={() => setFilter('all')}
         />
         <PeriodButton
-          title="Unread"
+          title={t('Unread')}
           selected={filter === 'unread'}
           onPress={() => setFilter('unread')}
         />
@@ -1731,7 +1743,7 @@ function ChatContent({
 
       <View style={styles.conversationList}>
         {loading ? (
-          <Text style={styles.chatStatus}>Loading players and conversations…</Text>
+          <Text style={styles.chatStatus}>{t('Loading players and conversations…')}</Text>
         ) : error ? (
           <View style={styles.chatEmptyState}>
             <Text style={styles.chatError}>{error}</Text>
@@ -1740,24 +1752,24 @@ function ChatContent({
                 accessibilityRole="button"
                 onPress={() => void refreshMessagingData()}
                 style={styles.retryButton}>
-                <Text style={styles.retryButtonText}>Try again</Text>
+                <Text style={styles.retryButtonText}>{t('Try again')}</Text>
               </Pressable>
             ) : null}
           </View>
         ) : visibleConversations.length === 0 ? (
           <Text style={styles.chatStatus}>
             {contacts.length === 0
-              ? 'No other players have joined yet.'
+              ? t('No other players have joined yet.')
               : filter === 'unread' && !search.trim()
-                ? 'You have no unread messages.'
-                : 'No players match your search.'}
+                ? t('You have no unread messages.')
+                : t('No players match your search.')}
           </Text>
         ) : (
           visibleConversations.map((conversation) => (
             <Pressable
               key={conversation.id}
               accessibilityRole="button"
-              accessibilityLabel={`Open chat with ${conversation.name}`}
+              accessibilityLabel={t('Open chat with {name}', { name: conversation.name })}
               onPress={() => {
                 setChatError('');
                 setDraft('');
@@ -1790,7 +1802,7 @@ function ChatContent({
                       styles.conversationPreview,
                       conversation.unreadCount > 0 && styles.unreadPreview,
                     ]}>
-                    {conversation.lastMessage || 'Start a conversation'}
+                    {conversation.lastMessage || t('Start a conversation')}
                   </Text>
                   {conversation.unreadCount > 0 ? (
                     <View style={styles.unreadBadge}>
@@ -1816,7 +1828,7 @@ function colorForName(name: string, mode: 'light' | 'dark') {
 }
 
 function formatChatTime(timestamp: string) {
-  return new Date(timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return new Date(timestamp).toLocaleTimeString(getLocale(), { hour: 'numeric', minute: '2-digit' });
 }
 
 function formatInboxTime(timestamp: string) {
@@ -1826,9 +1838,9 @@ function formatInboxTime(timestamp: string) {
     return formatChatTime(timestamp);
   }
   if (now.getTime() - date.getTime() < 7 * 24 * 60 * 60 * 1000) {
-    return date.toLocaleDateString([], { weekday: 'short' });
+    return date.toLocaleDateString(getLocale(), { weekday: 'short' });
   }
-  return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return date.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
 }
 
 function LineIcon({ type, active }: { type: Exclude<FeedTabId, 'create'>; active: boolean }) {
@@ -2110,7 +2122,7 @@ function ProfileContent({
         if (active) {
           setProfileStats({
             userId: currentUserId,
-            error: 'Could not load your battle stats.',
+            error: t('Could not load your battle stats.'),
           });
         }
       });
@@ -2130,52 +2142,52 @@ function ProfileContent({
   }[] = [
     {
       icon: { ios: 'photo.fill', android: 'photo', web: 'photo' },
-      label: 'First entry',
+      label: t('First entry'),
       unlocked: (stats?.entriesPlayed ?? 0) >= 1,
     },
     {
       icon: { ios: 'hand.thumbsup.fill', android: 'thumb_up', web: 'thumb_up' },
-      label: 'First vote',
+      label: t('First vote'),
       unlocked: (stats?.votesCast ?? 0) >= 1,
     },
     {
       icon: { ios: 'heart.fill', android: 'favorite', web: 'favorite' },
-      label: 'First like',
+      label: t('First like'),
       unlocked: (stats?.likesReceived ?? 0) >= 1,
     },
     {
       icon: { ios: 'trophy.fill', android: 'emoji_events', web: 'emoji_events' },
-      label: 'First win',
+      label: t('First win'),
       unlocked: (stats?.wins ?? 0) >= 1,
     },
     {
       icon: { ios: 'person.3.fill', android: 'groups', web: 'groups' },
-      label: '5 entries',
+      label: t('5 entries'),
       unlocked: (stats?.entriesPlayed ?? 0) >= 5,
     },
     {
       icon: { ios: 'hand.thumbsup.fill', android: 'thumb_up', web: 'thumb_up' },
-      label: '10 votes',
+      label: t('10 votes'),
       unlocked: (stats?.votesCast ?? 0) >= 10,
     },
     {
       icon: { ios: 'heart.fill', android: 'favorite', web: 'favorite' },
-      label: '10 likes',
+      label: t('10 likes'),
       unlocked: (stats?.likesReceived ?? 0) >= 10,
     },
     {
       icon: { ios: 'medal.fill', android: 'military_tech', web: 'military_tech' },
-      label: '3 wins',
+      label: t('3 wins'),
       unlocked: (stats?.wins ?? 0) >= 3,
     },
     {
       icon: { ios: 'star.fill', android: 'star', web: 'star' },
-      label: '25 points',
+      label: t('25 points'),
       unlocked: (stats?.points ?? 0) >= 25,
     },
     {
       icon: { ios: 'crown.fill', android: 'workspace_premium', web: 'workspace_premium' },
-      label: '100 points',
+      label: t('100 points'),
       unlocked: (stats?.points ?? 0) >= 100,
     },
   ];
@@ -2198,7 +2210,7 @@ function ProfileContent({
         <View style={styles.profileHeader}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Change profile avatar"
+            accessibilityLabel={t('Change profile avatar')}
             onPress={handleAvatarPress}
             style={styles.avatarPressable}>
             <View style={styles.avatarRing}>
@@ -2206,7 +2218,7 @@ function ProfileContent({
             </View>
             <View style={styles.avatarEditBadge}>
               <SymbolView
-                accessibilityLabel="Change photo"
+                accessibilityLabel={t('Change photo')}
                 name={{ ios: 'camera.fill', android: 'photo_camera', web: 'photo_camera' }}
                 size={15}
                 tintColor={mode === 'light' ? '#FFFFFF' : '#171717'}
@@ -2219,7 +2231,7 @@ function ProfileContent({
         {tags ? <Text style={styles.profileTags}>{tags}</Text> : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Open settings"
+          accessibilityLabel={t('Open settings')}
           hitSlop={6}
           onPress={onOpenSettings}
           style={({ pressed }) => [styles.settingsButton, pressed && styles.settingsButtonPressed]}>
@@ -2229,31 +2241,31 @@ function ProfileContent({
 
       <View style={styles.levelCard}>
         <View style={styles.levelHeader}>
-          <Text style={styles.levelTitle}>Battle points</Text>
-          <Text style={styles.profilePoints}>{stats?.points ?? 0} pts</Text>
+          <Text style={styles.levelTitle}>{t('Battle points')}</Text>
+          <Text style={styles.profilePoints}>{formatPoints(stats?.points ?? 0)}</Text>
         </View>
         <Text style={styles.levelDescription}>
-          +3 for a win · +1 when an entry gets a like · −1 for last place
+          {t('+3 for a win · +1 when an entry gets a like · −1 for last place')}
         </Text>
       </View>
 
       <View style={styles.statsRow}>
-        <ProfileStat value={String(stats?.entriesPlayed ?? 0)} label="Entries" />
-        <ProfileStat value={String(stats?.votesCast ?? 0)} label="Votes cast" />
-        <ProfileStat value={String(stats?.wins ?? 0)} label="Wins" />
+        <ProfileStat value={String(stats?.entriesPlayed ?? 0)} label={t('Entries')} />
+        <ProfileStat value={String(stats?.votesCast ?? 0)} label={t('Votes cast')} />
+        <ProfileStat value={String(stats?.wins ?? 0)} label={t('Wins')} />
       </View>
 
       <View style={styles.profileSectionHeader}>
-        <Text style={styles.profileSectionTitle}>Achievements</Text>
+        <Text style={styles.profileSectionTitle}>{t('Achievements')}</Text>
         <Text style={styles.achievementCount}>
-          {unlockedAchievements} of {achievements.length} unlocked
+          {t('{unlocked} of {total} unlocked', { unlocked: unlockedAchievements, total: achievements.length })}
         </Text>
       </View>
       {profileStatsError ? (
         <Text style={styles.leaderboardMessage}>{profileStatsError}</Text>
       ) : null}
       {currentUserId && !stats && !profileStatsError ? (
-        <Text style={styles.leaderboardMessage}>Loading your battle stats…</Text>
+        <Text style={styles.leaderboardMessage}>{t('Loading your battle stats…')}</Text>
       ) : null}
       <View style={styles.achievementsCard}>
         <ScrollView
@@ -2272,9 +2284,9 @@ function ProfileContent({
       </View>
 
       <View style={styles.pinnedPhotosHeader}>
-        <Text style={styles.profileSectionTitle}>Pinned photos</Text>
+        <Text style={styles.profileSectionTitle}>{t('Pinned photos')}</Text>
         <SymbolView
-          accessibilityLabel="Pinned photos"
+          accessibilityLabel={t('Pinned photos')}
           name={{ ios: 'pin.fill', android: 'push_pin', web: 'push_pin' }}
           size={18}
           tintColor={themeColor('#F28C28', mode, 'tintColor')}
@@ -2284,16 +2296,16 @@ function ProfileContent({
       <View style={styles.pinnedPhotosCard}>
         <View style={styles.pinnedPhotosIconWrap}>
           <SymbolView
-            accessibilityLabel="Photo collection"
+            accessibilityLabel={t('Photo collection')}
             name={{ ios: 'photo.on.rectangle.angled', android: 'photo_library', web: 'photo_library' }}
             size={28}
             tintColor={themeColor('#F28C28', mode, 'tintColor')}
             style={styles.pinnedPhotosIcon}
           />
         </View>
-        <Text style={styles.pinnedPhotosTitle}>Your best moments, on display</Text>
+        <Text style={styles.pinnedPhotosTitle}>{t('Your best moments, on display')}</Text>
         <Text style={styles.pinnedPhotosDescription}>
-          Pin your favorite entry photos here when they’re ready to share.
+          {t('Pin your favorite entry photos here when they’re ready to share.')}
         </Text>
       </View>
     </ScrollView>
@@ -2309,17 +2321,17 @@ function ProfileContent({
         <Pressable style={styles.participationSheet} onPress={(e) => e.stopPropagation()}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Close photo menu"
+            accessibilityLabel={t('Close photo menu')}
             onPress={() => setShowAvatarMenu(false)}
             style={({ pressed }) => [styles.closeParticipationButton, pressed && { opacity: 0.75 }]}>
             <Text style={styles.closeParticipationText}>×</Text>
           </Pressable>
-          <Text style={styles.participationTitle}>Profile photo</Text>
+          <Text style={styles.participationTitle}>{t('Profile photo')}</Text>
           <Text style={styles.participationSubtitle}>{displayName}</Text>
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Choose new photo from gallery"
+            accessibilityLabel={t('Choose new photo from gallery')}
             onPress={() => {
               setShowAvatarMenu(false);
               onPickAvatar();
@@ -2330,12 +2342,12 @@ function ProfileContent({
               size={22}
               tintColor={mode === 'light' ? '#208AEF' : '#F28C28'}
             />
-            <Text style={styles.participationActionText}>Choose from gallery</Text>
+            <Text style={styles.participationActionText}>{t('Choose from gallery')}</Text>
           </Pressable>
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Remove photo"
+            accessibilityLabel={t('Remove photo')}
             onPress={() => {
               setShowAvatarMenu(false);
               onRemoveAvatar();
@@ -2346,7 +2358,7 @@ function ProfileContent({
               size={22}
               tintColor="#E53935"
             />
-            <Text style={[styles.participationActionText, { color: '#E53935' }]}>Remove photo</Text>
+            <Text style={[styles.participationActionText, { color: '#E53935' }]}>{t('Remove photo')}</Text>
           </Pressable>
         </Pressable>
       </Pressable>
@@ -2368,7 +2380,7 @@ function AchievementBadge({
   const { mode } = useAppTheme();
   return (
     <View
-      accessibilityLabel={`${label}, ${unlocked ? 'unlocked' : 'locked'}`}
+      accessibilityLabel={`${label}, ${unlocked ? t('unlocked') : t('locked')}`}
       style={styles.achievementBadge}>
       <View
         style={[

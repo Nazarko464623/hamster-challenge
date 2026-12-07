@@ -17,7 +17,9 @@ import {
 
 import { welcomeBlurTarget } from './auth-blur-target';
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
+import { useI18n } from '@/components/language-provider';
 import { getEmailSuggestions, hasInvalidEmailChars, isValidEmail } from '@/lib/email-domains';
+import { t } from '@/lib/i18n';
 import { LEGAL_VERSION } from '@/lib/legal';
 import { supabase } from '@/lib/supabase';
 
@@ -110,7 +112,7 @@ function AuthInput({
               <Pressable
                 key={suggestion}
                 accessibilityRole="menuitem"
-                accessibilityLabel={`Use ${suggestion}`}
+                accessibilityLabel={t('Use {email}', { email: suggestion })}
                 onPress={() => onChangeText(suggestion)}
                 style={({ pressed }) => [styles.suggestionItem, pressed && styles.suggestionPressed]}>
                 <Text numberOfLines={1} style={styles.suggestionText}>
@@ -134,41 +136,41 @@ function AuthInput({
 }
 
 const SUGGESTION_ROW_HEIGHT = 36;
-const latinOnlyEmailError = 'use latin letters only (a-z), switch your keyboard to english.';
+const latinOnlyEmailError = () => t('use latin letters only (a-z), switch your keyboard to english.');
 
 function getAuthErrorMessage(error: { code?: string; message: string }, isSignup: boolean) {
   const details = `${error.code ?? ''} ${error.message}`.toLowerCase();
 
   if (details.includes('already registered') || details.includes('user_already_exists')) {
-    return 'this email is already in use.';
+    return t('this email is already in use.');
   }
   if (
     details.includes('signup_disabled') ||
     details.includes('signups are disabled') ||
     details.includes('signups not allowed')
   ) {
-    return 'new account sign up is turned off in supabase. enable “allow new users to sign up” in auth settings.';
+    return t('new account sign up is turned off in supabase. enable “allow new users to sign up” in auth settings.');
   }
   if (
     details.includes('email provider is disabled') ||
     details.includes('email logins are disabled')
   ) {
-    return 'the email provider is turned off in supabase. enable it in auth settings.';
+    return t('the email provider is turned off in supabase. enable it in auth settings.');
   }
   if (details.includes('invalid login') || details.includes('invalid_credentials')) {
-    return 'email or password does not match.';
+    return t('email or password does not match.');
   }
   if (details.includes('weak_password')) {
-    return 'choose a stronger password and try again.';
+    return t('choose a stronger password and try again.');
   }
   if (details.includes('invalid email') || details.includes('email_address_invalid')) {
-    return 'enter a valid email address.';
+    return t('enter a valid email address.');
   }
   if (details.includes('database error saving new user')) {
-    return 'supabase could not save this account. check your database triggers and auth logs.';
+    return t('supabase could not save this account. check your database triggers and auth logs.');
   }
   if (details.includes('rate limit') || details.includes('over_email_send_rate_limit')) {
-    return 'too many attempts. wait a little and try again.';
+    return t('too many attempts. wait a little and try again.');
   }
 
   const message = error.message.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -177,13 +179,14 @@ function getAuthErrorMessage(error: { code?: string; message: string }, isSignup
   }
 
   return isSignup
-    ? 'could not create your account. please try again.'
-    : 'could not log in. check your details and try again.';
+    ? t('could not create your account. please try again.')
+    : t('could not log in. check your details and try again.');
 }
 
 export function AuthScreen({ mode }: AuthScreenProps) {
   const styles = useThemedStyles(baseStyles);
   const { mode: themeMode } = useAppTheme();
+  useI18n();
   const isDark = themeMode === 'dark';
   const isSignup = mode === 'signup';
   const [hasSubmitted, setHasSubmitted] = useState(false);
@@ -206,34 +209,34 @@ export function AuthScreen({ mode }: AuthScreenProps) {
   const getValidationErrors = (): AuthErrors => {
     const errors: AuthErrors = {};
     if (isSignup && !fields.nickname.trim()) {
-      errors.nickname = 'nickname is required.';
+      errors.nickname = t('nickname is required.');
     }
     if (!fields.email.trim()) {
-      errors.email = 'email is required.';
+      errors.email = t('email is required.');
     } else if (hasInvalidEmailChars(fields.email)) {
-      errors.email = latinOnlyEmailError;
+      errors.email = latinOnlyEmailError();
     } else if (!isValidEmail(fields.email)) {
-      errors.email = 'enter a valid email address.';
+      errors.email = t('enter a valid email address.');
     }
     if (!fields.password) {
-      errors.password = 'password is required.';
+      errors.password = t('password is required.');
     } else if (fields.password.length < 8 || !/\d/.test(fields.password)) {
-      errors.password = 'use at least 8 characters and 1 number.';
+      errors.password = t('use at least 8 characters and 1 number.');
     }
     if (isSignup && !fields.repeatedPassword) {
-      errors.repeatedPassword = 'please repeat your password.';
+      errors.repeatedPassword = t('please repeat your password.');
     } else if (isSignup && fields.repeatedPassword !== fields.password) {
-      errors.repeatedPassword = 'passwords do not match.';
+      errors.repeatedPassword = t('passwords do not match.');
     }
     if (isSignup && !acceptedTerms) {
-      errors.terms = 'accept the terms to continue.';
+      errors.terms = t('accept the terms to continue.');
     }
     return errors;
   };
   const validationErrors: AuthErrors = hasSubmitted ? getValidationErrors() : {};
   if (!validationErrors.email && hasInvalidEmailChars(fields.email)) {
     // Shown while typing, before "next" is pressed, so Cyrillic is caught at once.
-    validationErrors.email = latinOnlyEmailError;
+    validationErrors.email = latinOnlyEmailError();
   }
   // The terms checkbox shows its own hint, so it should not squeeze the input fields.
   const hasValidationErrors = Object.keys(validationErrors).some((field) => field !== 'terms');
@@ -281,7 +284,7 @@ export function AuthScreen({ mode }: AuthScreenProps) {
 
         if (!data.session) {
           setAuthMessage({
-            text: 'email confirmation is on. turn off “confirm email” in supabase to sign up without verification.',
+            text: t('email confirmation is on. turn off “confirm email” in supabase to sign up without verification.'),
             tone: 'info',
           });
           return;
@@ -312,7 +315,7 @@ export function AuthScreen({ mode }: AuthScreenProps) {
     } catch (error) {
       console.error('Authentication request failed:', error);
       setAuthMessage({
-        text: 'could not connect. check your internet and try again.',
+        text: t('could not connect. check your internet and try again.'),
         tone: 'error',
       });
     } finally {
@@ -331,7 +334,7 @@ export function AuthScreen({ mode }: AuthScreenProps) {
       />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Close dialog"
+        accessibilityLabel={t('Close dialog')}
         onPress={dismiss}
         style={[styles.dismissOverlay, isDark && styles.darkDismissOverlay]}
       />
@@ -345,7 +348,7 @@ export function AuthScreen({ mode }: AuthScreenProps) {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Go back"
+            accessibilityLabel={t('Go back')}
             onPress={dismiss}
             style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
             <Text style={styles.backArrow}>‹</Text>
@@ -359,13 +362,13 @@ export function AuthScreen({ mode }: AuthScreenProps) {
                   hasValidationErrors && styles.signupFieldsWithErrors,
                 ]}>
                 <AuthInput
-                  placeholder="nickname"
+                  placeholder={t('nickname')}
                   error={validationErrors.nickname}
                   onChangeText={updateField('nickname')}
                   value={fields.nickname}
                 />
                 <AuthInput
-                  placeholder="email"
+                  placeholder={t('email')}
                   keyboardType="email-address"
                   suggestEmails
                   error={validationErrors.email}
@@ -373,15 +376,15 @@ export function AuthScreen({ mode }: AuthScreenProps) {
                   value={fields.email}
                 />
                 <AuthInput
-                  placeholder="password"
+                  placeholder={t('password')}
                   secureTextEntry
                   error={validationErrors.password}
-                  helperText={'at least 8 characters\nat least 1 digit (0-9)'}
+                  helperText={t('at least 8 characters\nat least 1 digit (0-9)')}
                   onChangeText={updateField('password')}
                   value={fields.password}
                 />
                 <AuthInput
-                  placeholder="repeat password"
+                  placeholder={t('repeat password')}
                   secureTextEntry
                   error={validationErrors.repeatedPassword}
                   onChangeText={updateField('repeatedPassword')}
@@ -402,7 +405,7 @@ export function AuthScreen({ mode }: AuthScreenProps) {
               <View style={styles.consentRow}>
                 <Pressable
                   accessibilityRole="checkbox"
-                  accessibilityLabel="I agree to the Terms of Use and Privacy Policy"
+                  accessibilityLabel={t('I agree to the Terms of Use and Privacy Policy')}
                   accessibilityState={{ checked: acceptedTerms }}
                   hitSlop={8}
                   onPress={() => {
@@ -417,19 +420,19 @@ export function AuthScreen({ mode }: AuthScreenProps) {
                   {acceptedTerms ? <Text style={styles.checkboxMark}>✓</Text> : null}
                 </Pressable>
                 <Text style={[styles.consentText, validationErrors.terms && styles.consentTextError]}>
-                  I agree to the{' '}
+                  {t('I agree to the')}{' '}
                   <Text
                     accessibilityRole="link"
                     onPress={() => openLegal('/terms')}
                     style={styles.consentLink}>
-                    Terms of Use
+                    {t('Terms of Use')}
                   </Text>{' '}
-                  and{' '}
+                  {t('and')}{' '}
                   <Text
                     accessibilityRole="link"
                     onPress={() => openLegal('/privacy')}
                     style={styles.consentLink}>
-                    Privacy Policy
+                    {t('Privacy Policy')}
                   </Text>
                 </Text>
               </View>
@@ -437,7 +440,7 @@ export function AuthScreen({ mode }: AuthScreenProps) {
           ) : (
             <View style={styles.loginFields}>
               <AuthInput
-                placeholder="email"
+                placeholder={t('email')}
                 keyboardType="email-address"
                 suggestEmails
                 error={validationErrors.email}
@@ -445,7 +448,7 @@ export function AuthScreen({ mode }: AuthScreenProps) {
                 value={fields.email}
               />
               <AuthInput
-                placeholder="password"
+                placeholder={t('password')}
                 secureTextEntry
                 error={validationErrors.password}
                 onChangeText={updateField('password')}
@@ -466,7 +469,7 @@ export function AuthScreen({ mode }: AuthScreenProps) {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={isLoading ? 'Please wait' : isSignup ? 'Create account' : 'Log in'}
+            accessibilityLabel={isLoading ? t('Please wait') : isSignup ? t('Create account') : t('Log in')}
             accessibilityState={{ disabled: isLoading }}
             disabled={isLoading}
             onPress={handleNext}
@@ -474,7 +477,7 @@ export function AuthScreen({ mode }: AuthScreenProps) {
               styles.nextButton,
               (pressed || isLoading) && styles.pressed,
             ]}>
-            <Text style={styles.nextText}>{isLoading ? 'working...' : 'next'}</Text>
+            <Text style={styles.nextText}>{isLoading ? t('working...') : t('next')}</Text>
             <Text style={styles.nextArrow}>›</Text>
           </Pressable>
         </View>

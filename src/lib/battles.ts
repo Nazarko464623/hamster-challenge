@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { BattleMediaType } from '@/components/battle-media';
+import { formatTimeLeft, t, type TranslationKey } from '@/lib/i18n';
 import { isNetworkUnavailableError } from '@/lib/network-errors';
 import { supabase } from '@/lib/supabase';
 
@@ -15,11 +16,16 @@ import { supabase } from '@/lib/supabase';
 export type BattleStatus = 'open' | 'active' | 'ended';
 export type BattleVoteType = 'like' | 'dislike';
 
-export const BATTLE_STATUS_LABELS: Record<BattleStatus, string> = {
+const BATTLE_STATUS_LABEL_KEYS: Record<BattleStatus, TranslationKey> = {
   open: 'Open',
   active: 'Voting',
   ended: 'Ended',
 };
+
+/** Name of a stage in the current language: "Open" / "Відкритий". */
+export function getBattleStatusLabel(status: BattleStatus) {
+  return t(BATTLE_STATUS_LABEL_KEYS[status]);
+}
 
 type BattleTiming = { createdAt?: string; endsAt?: string };
 
@@ -53,7 +59,7 @@ export function getBattleStatus(battle: BattleTiming, now = Date.now()): BattleS
   return now >= endsAt ? 'active' : 'open';
 }
 
-/** Time left until the current stage changes, e.g. "1d 4h", "5h 11m", "12m". */
+/** Time left until the current stage changes, e.g. "1d 4h", "5h 11m", "12m" (or "1д 4год"). */
 export function getBattleTimeLeft(battle: BattleTiming, now = Date.now()): string | null {
   const status = getBattleStatus(battle, now);
   const target =
@@ -65,13 +71,7 @@ export function getBattleTimeLeft(battle: BattleTiming, now = Date.now()): strin
   const days = Math.floor(minutes / (24 * 60));
   const hours = Math.floor((minutes % (24 * 60)) / 60);
   const restMinutes = minutes % 60;
-  if (days > 0) {
-    return `${days}d ${hours}h`;
-  }
-  if (hours > 0) {
-    return `${hours}h ${restMinutes}m`;
-  }
-  return `${restMinutes}m`;
+  return formatTimeLeft(days, hours, restMinutes);
 }
 
 /** Short line for a battle card, e.g. "Entries close in 5h 11m". */
@@ -79,12 +79,12 @@ export function describeBattleStatus(battle: BattleTiming, now = Date.now()): st
   const status = getBattleStatus(battle, now);
   const timeLeft = getBattleTimeLeft(battle, now);
   if (status === 'open') {
-    return timeLeft ? `Entries close in ${timeLeft}` : 'Open for entries';
+    return timeLeft ? t('Entries close in {time}', { time: timeLeft }) : t('Open for entries');
   }
   if (status === 'active') {
-    return timeLeft ? `Voting ends in ${timeLeft}` : 'Voting';
+    return timeLeft ? t('Voting ends in {time}', { time: timeLeft }) : t('Voting');
   }
-  return 'Ended';
+  return t('Ended');
 }
 
 export class BattleClosedError extends Error {

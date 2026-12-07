@@ -1,6 +1,8 @@
+import { useI18n } from '@/components/language-provider';
 import { LegalDocumentScreen } from '@/components/legal-document-screen';
-import { TERMS_OF_USE } from '@/lib/legal';
+import { getLegalDocument } from '@/lib/legal';
 
 export default function TermsScreen() {
-  return <LegalDocumentScreen document={TERMS_OF_USE} />;
+  const { language } = useI18n();
+  return <LegalDocumentScreen document={getLegalDocument('terms', language)} />;
 }

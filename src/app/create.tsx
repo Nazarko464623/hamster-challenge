@@ -20,6 +20,8 @@ import Svg, { Path } from 'react-native-svg';
 import { BattleMedia, type BattleMediaType } from '@/components/battle-media';
 import { createBattleWithEntry, saveCreatedBattle, type UserBattle } from '@/lib/battles';
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
+import { useI18n } from '@/components/language-provider';
+import { categoryLabel, formatDays, t } from '@/lib/i18n';
 
 const categories = ['sport', 'photo', 'art', 'music', 'gaming', 'food', 'other'] as const;
 
@@ -36,6 +38,7 @@ const WAVE_MOTION = {
 export default function CreateScreen() {
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
+  useI18n();
   const router = useRouter();
   const { nickname } = useLocalSearchParams<{ nickname?: string }>();
   const insets = useSafeAreaInsets();
@@ -61,8 +64,8 @@ export default function CreateScreen() {
     if (!permission.granted) {
       setErrorMessage(
         source === 'camera'
-          ? 'Camera permission is needed to take a photo.'
-          : 'Media library permission is needed to choose a photo or video.'
+          ? t('Camera permission is needed to take a photo.')
+          : t('Media library permission is needed to choose a photo or video.')
       );
       return;
     }
@@ -144,8 +147,8 @@ export default function CreateScreen() {
       console.error('Failed to create battle:', error);
       setErrorMessage(
         error instanceof Error && error.message.toLowerCase().includes('bucket not found')
-          ? 'Battle media storage is missing. Run the battles migration in your Supabase project, then try again.'
-          : 'Could not create the battle. Please check your connection and try again.'
+          ? t('Battle media storage is missing. Run the battles migration in your Supabase project, then try again.')
+          : t('Could not create the battle. Please check your connection and try again.')
       );
     } finally {
       setIsCreating(false);
@@ -173,21 +176,21 @@ export default function CreateScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         <Pressable
-          accessibilityLabel="Go back"
+          accessibilityLabel={t('Go back')}
           accessibilityRole="button"
           onPress={() => router.back()}
           style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
           <Text style={styles.backText}>‹</Text>
         </Pressable>
 
-        <Text style={styles.screenTitle}>Creating Battle</Text>
+        <Text style={styles.screenTitle}>{t('Creating Battle')}</Text>
 
         <View style={styles.fieldSection}>
-          <Text style={styles.sectionLabel}>Title</Text>
+          <Text style={styles.sectionLabel}>{t('Title')}</Text>
           <TextInput
-            accessibilityLabel="Battle title"
+            accessibilityLabel={t('Battle title')}
             onChangeText={setTitle}
-            placeholder="enter your title"
+            placeholder={t('enter your title')}
             placeholderTextColor={themeColor('#999999', mode)}
             style={styles.titleInput}
             value={title}
@@ -195,12 +198,12 @@ export default function CreateScreen() {
         </View>
 
         <View style={styles.fieldSection}>
-          <Text style={styles.sectionLabel}>Category</Text>
+          <Text style={styles.sectionLabel}>{t('Category')}</Text>
           <View style={styles.optionGrid}>
             {categories.map((option) => (
               <OptionPill
                 key={option}
-                label={option}
+                label={categoryLabel(option)}
                 selected={category === option}
                 onPress={() => {
                   setCategory(option);
@@ -214,11 +217,11 @@ export default function CreateScreen() {
         </View>
 
         {category === 'other' && <View style={styles.fieldSection}>
-          <Text style={styles.sectionLabel}>Other category</Text>
+          <Text style={styles.sectionLabel}>{t('Other category')}</Text>
           <TextInput
-            accessibilityLabel="Other category"
+            accessibilityLabel={t('Other category')}
             onChangeText={setCustomCategory}
-            placeholder="enter your category"
+            placeholder={t('enter your category')}
             placeholderTextColor={themeColor('#999999', mode)}
             style={styles.titleInput}
             value={customCategory}
@@ -226,15 +229,15 @@ export default function CreateScreen() {
         </View>}
 
         <View style={styles.fieldSection}>
-          <Text style={styles.sectionLabel}>Add your photo or video</Text>
+          <Text style={styles.sectionLabel}>{t('Add your photo or video')}</Text>
           <View style={styles.artworkActions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Take artwork photo" onPress={() => chooseArtwork('camera')} style={styles.artworkButton}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('Take a photo')} onPress={() => chooseArtwork('camera')} style={styles.artworkButton}>
               <Text style={styles.artworkButtonIcon}>⌾</Text>
-              <Text style={styles.artworkButtonText}>Camera</Text>
+              <Text style={styles.artworkButtonText}>{t('Camera')}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Choose artwork from gallery" onPress={() => chooseArtwork('gallery')} style={styles.artworkButton}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('Choose from gallery')} onPress={() => chooseArtwork('gallery')} style={styles.artworkButton}>
               <Text style={styles.artworkButtonIcon}>▧</Text>
-              <Text style={styles.artworkButtonText}>Gallery</Text>
+              <Text style={styles.artworkButtonText}>{t('Gallery')}</Text>
             </Pressable>
           </View>
           {artwork && (
@@ -247,22 +250,22 @@ export default function CreateScreen() {
           {artwork && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Remove selected artwork"
+              accessibilityLabel={t('Remove media')}
               onPress={() => setArtwork(null)}
               style={({ pressed }) => [styles.removeArtworkButton, pressed && styles.pressed]}>
-              <Text style={styles.removeArtworkText}>Remove media</Text>
+              <Text style={styles.removeArtworkText}>{t('Remove media')}</Text>
             </Pressable>
           )}
         </View>
 
         <View style={styles.fieldSection}>
-          <Text style={styles.sectionLabel}>Runs for</Text>
+          <Text style={styles.sectionLabel}>{t('Runs for')}</Text>
           <View style={styles.sliderLabels}>
-            <Text style={styles.sliderValue}>1 day</Text>
-            <Text style={styles.sliderValue}>{durationDays} {durationDays === 1 ? 'day' : 'days'}</Text>
-            <Text style={styles.sliderValue}>7 days</Text>
+            <Text style={styles.sliderValue}>{formatDays(1)}</Text>
+            <Text style={styles.sliderValue}>{formatDays(durationDays)}</Text>
+            <Text style={styles.sliderValue}>{formatDays(7)}</Text>
           </View>
-          <Slider accessibilityLabel="Battle duration" minimumValue={1} maximumValue={7} step={1} value={durationDays} onValueChange={setDurationDays} minimumTrackTintColor="#F28C28" maximumTrackTintColor="#3A3530" thumbTintColor="#F28C28" />
+          <Slider accessibilityLabel={t('Battle duration')} minimumValue={1} maximumValue={7} step={1} value={durationDays} onValueChange={setDurationDays} minimumTrackTintColor="#F28C28" maximumTrackTintColor="#3A3530" thumbTintColor="#F28C28" />
         </View>
       </ScrollView>
 
@@ -270,7 +273,7 @@ export default function CreateScreen() {
         {errorMessage && <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text>}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Create battle"
+          accessibilityLabel={t('Create battle')}
           disabled={isCreateDisabled || isCreating}
           onPress={createBattle}
           style={({ pressed }) => [
@@ -284,7 +287,7 @@ export default function CreateScreen() {
               (isCreateDisabled || isCreating) && styles.disabledCreateButtonText,
               fontsLoaded && styles.loadedCreateButtonText,
             ]}>
-            {isCreating ? 'Creating…' : 'Create'}
+            {isCreating ? t('Creating…') : t('Create')}
           </Text>
         </Pressable>
       </View>

@@ -5,13 +5,16 @@ import { useEffect } from 'react';
 
 import { AppThemeProvider, useAppTheme } from '@/components/app-theme-provider';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { LanguageProvider } from '@/components/language-provider';
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   return (
     <AppThemeProvider>
-      <RootNavigator />
+      <LanguageProvider>
+        <RootNavigator />
+      </LanguageProvider>
     </AppThemeProvider>
   );
 }
