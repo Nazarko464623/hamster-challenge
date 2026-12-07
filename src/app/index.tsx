@@ -7,12 +7,27 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { welcomeBlurTarget } from '@/components/auth-blur-target';
 import { useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
+import { LanguagePicker } from '@/components/language-picker';
+import { useI18n } from '@/components/language-provider';
+import { LANGUAGES } from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
 
 export default function WelcomeScreen() {
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
+  const { t, language, chosen, ready, setLanguage } = useI18n();
+  const otherLanguage = LANGUAGES.find((item) => item.id !== language) ?? LANGUAGES[0];
+  const chooseLanguage = (nextLanguage: typeof language) => {
+    setLanguage(nextLanguage).catch(() => {
+      // The language is already switched; it just was not saved for the next launch.
+    });
+  };
+
   useEffect(() => {
+    // On the very first launch the player picks a language before anything else.
+    if (!chosen) {
+      return;
+    }
     let isMounted = true;
 
     supabase.auth.getSession().then(({ data, error }) => {
@@ -43,7 +58,7 @@ export default function WelcomeScreen() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [chosen]);
 
   return (
     <BlurTargetView ref={welcomeBlurTarget} style={styles.container}>
@@ -56,53 +71,79 @@ export default function WelcomeScreen() {
         style={styles.hamsterLogo}
       />
 
-      <View style={styles.actions}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Sign up"
-          onPress={() => router.push('/signup')}
-          style={({ pressed }) => [
-            styles.button,
-            styles.signUpButton,
-            pressed && styles.pressedSignUpButton,
-          ]}>
-          {({ pressed }) => (
-            <Text style={[styles.signUpText, pressed && styles.pressedSignUpText]}>Sign up</Text>
-          )}
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Log in"
-          onPress={() => router.push('/login')}
-          style={({ pressed }) => [
-            styles.button,
-            styles.logInButton,
-            pressed && styles.pressedLogInButton,
-          ]}>
-          {({ pressed }) => (
-            <Text style={[styles.logInText, pressed && styles.pressedLogInText]}>Log in</Text>
-          )}
-        </Pressable>
-      </View>
+      {ready && !chosen ? (
+        <View style={styles.actions}>
+          <Text accessibilityRole="header" style={styles.languageTitle}>
+            Оберіть мову{'\n'}Choose your language
+          </Text>
+          <LanguagePicker large value={null} onChange={chooseLanguage} />
+        </View>
+      ) : null}
 
-      <Text style={styles.legalText}>
-        By continuing, you agree to the{' '}
-        <Text
-          accessibilityRole="link"
-          onPress={() => router.push('/terms')}
-          suppressHighlighting
-          style={styles.legalLink}>
-          Terms of Use
-        </Text>
-        {'\n'}and{' '}
-        <Text
-          accessibilityRole="link"
-          onPress={() => router.push('/privacy')}
-          suppressHighlighting
-          style={styles.legalLink}>
-          Privacy Policy
-        </Text>
-      </Text>
+      {ready && chosen ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('Change language to {language}', { language: otherLanguage.label })}
+          hitSlop={8}
+          onPress={() => chooseLanguage(otherLanguage.id)}
+          style={({ pressed }) => [styles.languageSwitch, pressed && styles.languageSwitchPressed]}>
+          <Text style={styles.languageSwitchText}>
+            {otherLanguage.flag} {otherLanguage.id === 'uk' ? 'UA' : 'EN'}
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {ready && chosen ? (
+        <>
+          <View style={styles.actions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Sign up')}
+              onPress={() => router.push('/signup')}
+              style={({ pressed }) => [
+                styles.button,
+                styles.signUpButton,
+                pressed && styles.pressedSignUpButton,
+              ]}>
+              {({ pressed }) => (
+                <Text style={[styles.signUpText, pressed && styles.pressedSignUpText]}>{t('Sign up')}</Text>
+              )}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Log in')}
+              onPress={() => router.push('/login')}
+              style={({ pressed }) => [
+                styles.button,
+                styles.logInButton,
+                pressed && styles.pressedLogInButton,
+              ]}>
+              {({ pressed }) => (
+                <Text style={[styles.logInText, pressed && styles.pressedLogInText]}>{t('Log in')}</Text>
+              )}
+            </Pressable>
+          </View>
+
+          <Text style={styles.legalText}>
+            {t('By continuing, you agree to the')}{' '}
+            <Text
+              accessibilityRole="link"
+              onPress={() => router.push('/terms')}
+              suppressHighlighting
+              style={styles.legalLink}>
+              {t('Terms of Use')}
+            </Text>
+            {'\n'}{t('and')}{' '}
+            <Text
+              accessibilityRole="link"
+              onPress={() => router.push('/privacy')}
+              suppressHighlighting
+              style={styles.legalLink}>
+              {t('Privacy Policy')}
+            </Text>
+          </Text>
+        </>
+      ) : null}
 
       <Image
         accessibilityLabel="JoPa production"
@@ -182,6 +223,33 @@ const baseStyles = StyleSheet.create({
   },
   pressedLogInText: {
     color: '#FFAA45',
+  },
+  languageTitle: {
+    marginBottom: 6,
+    color: '#F3F0EB',
+    fontSize: 17,
+    fontWeight: '600',
+    lineHeight: 24,
+    textAlign: 'center',
+  },
+  languageSwitch: {
+    position: 'absolute',
+    top: 48,
+    right: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: '#49321F',
+    borderRadius: 16,
+    backgroundColor: '#202020',
+  },
+  languageSwitchPressed: {
+    opacity: 0.7,
+  },
+  languageSwitchText: {
+    color: '#F3F0EB',
+    fontSize: 14,
+    fontWeight: '600',
   },
   legalText: {
     position: 'absolute',
