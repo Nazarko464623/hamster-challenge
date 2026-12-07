@@ -200,6 +200,41 @@ export const uk = {
   Cancel: 'Скасувати',
   'Could not delete the account. Check your connection and try again.':
     'Не вдалося видалити акаунт. Перевірте з’єднання і спробуйте ще раз.',
+  // Reports and blocks (SCRUM-65)
+  'Sexual content (18+)': 'Сексуальний вміст (18+)',
+  'Insults or harassment': 'Образи або цькування',
+  'Violence or hate': 'Насильство або ненависть',
+  'Spam or scam': 'Спам або шахрайство',
+  'Someone else’s photo': 'Чуже фото',
+  'Something else': 'Інше',
+  Entry: 'Робота',
+  Battle: 'Батл',
+  Message: 'Повідомлення',
+  Avatar: 'Аватар',
+  Nickname: 'Нікнейм',
+  'Too many reports. Please wait a little and try again.': 'Забагато скарг. Зачекайте трохи і спробуйте ще раз.',
+  'Could not send the report. Please try again.': 'Не вдалося надіслати скаргу. Спробуйте ще раз.',
+  Close: 'Закрити',
+  'You already reported this': 'Ви вже скаржилися на це',
+  'Thank you!': 'Дякуємо!',
+  'Moderators will check it. You will no longer see this content.':
+    'Модератори перевірять. Ви більше не бачитимете цей вміст.',
+  Done: 'Готово',
+  Report: 'Поскаржитися',
+  'What is wrong?': 'Що не так?',
+  Reason: 'Причина',
+  'Tell us what is wrong': 'Опишіть, що не так',
+  'Also block {name}: you will not see them and they cannot message you':
+    'Також заблокувати {name}: ви не бачитимете цього гравця, а він не зможе вам писати',
+  'Sending…': 'Надсилаємо…',
+  'Send report': 'Надіслати скаргу',
+  'Report the entry by {name}': 'Поскаржитися на роботу {name}',
+  'Report the battle {title}': 'Поскаржитися на батл {title}',
+  'Report or block {name}': 'Поскаржитися або заблокувати {name}',
+  'Long press to report this message': 'Утримуйте, щоб поскаржитися на повідомлення',
+  'Blocked players': 'Заблоковані гравці',
+  'Unblock {name}': 'Розблокувати {name}',
+  Unblock: 'Розблокувати',
 
   // Messages
   'Could not load messages. Check your connection and try again.':

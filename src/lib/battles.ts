@@ -101,6 +101,8 @@ export class BattleClosedError extends Error {
 export type UserBattle = {
   id: string;
   owner: string;
+  /** Account id of the owner (shared battles only), used for reports. */
+  ownerId?: string;
   title: string;
   category: string;
   icon: string;
@@ -121,6 +123,8 @@ export type UserBattle = {
 export type UserBattleEntry = {
   id: string;
   creator: string;
+  /** Account id of the author (shared battles only), used for reports. */
+  creatorId?: string;
   isMine?: boolean;
   mediaUrl: string;
   mediaType: BattleMediaType;
@@ -516,6 +520,7 @@ export async function getSharedBattles(): Promise<UserBattle[]> {
       return {
         id: entry.id,
         creator: creator?.nickname ?? 'Player',
+        creatorId: entry.creator_id,
         isMine: entry.creator_id === userId,
         mediaUrl: entry.artwork_url,
         mediaType: entry.media_type === 'video' ? 'video' : 'image',
@@ -530,6 +535,7 @@ export async function getSharedBattles(): Promise<UserBattle[]> {
       id: battle.id,
       joined: userId ? entries.some((entry) => entry.creator_id === userId) : false,
       owner: owner?.nickname ?? 'Player',
+      ownerId: battle.owner_id,
       title: battle.title,
       category: battle.category,
       icon: categoryIcon(battle.category),

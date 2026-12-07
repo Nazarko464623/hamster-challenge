@@ -15,6 +15,7 @@ import {
 
 import { deleteMyAccount } from '@/lib/account';
 import { renameMineData } from '@/lib/battles';
+import { getBlockedPlayers, unblockPlayer, type BlockedPlayer } from '@/lib/moderation';
 import {
   formatProfileTags,
   getPlayerPreferences,
@@ -64,12 +65,42 @@ export function PlayerSettings({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteMessage, setDeleteMessage] = useState('');
+  const [blockedPlayers, setBlockedPlayers] = useState<BlockedPlayer[]>([]);
+  const [unblockingId, setUnblockingId] = useState<string | null>(null);
   const [appearanceMessage, setAppearanceMessage] = useState('');
   const preferencesRef = useRef({
     notificationsEnabled: true,
     soundEnabled: true,
   });
   const preferenceSaveQueue = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    let active = true;
+    getBlockedPlayers()
+      .then((players) => {
+        if (active) {
+          setBlockedPlayers(players);
+        }
+      })
+      .catch(() => {
+        // blocks are not set up on this database yet
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const unblock = async (player: BlockedPlayer) => {
+    setUnblockingId(player.id);
+    try {
+      await unblockPlayer(player.id);
+      setBlockedPlayers((current) => current.filter((item) => item.id !== player.id));
+    } catch (error) {
+      console.error('Failed to unblock player:', error);
+    } finally {
+      setUnblockingId(null);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -419,6 +450,32 @@ export function PlayerSettings({
         </View>
       </View>
 
+      {blockedPlayers.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>{t('Blocked players')}</Text>
+          <View style={styles.preferencesCard}>
+            {blockedPlayers.map((player, index) => (
+              <View key={player.id}>
+                {index > 0 ? <View style={styles.divider} /> : null}
+                <View style={styles.blockedRow}>
+                  <Text numberOfLines={1} style={styles.blockedName}>
+                    {player.nickname}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Unblock {name}', { name: player.nickname })}
+                    disabled={unblockingId === player.id}
+                    onPress={() => void unblock(player)}
+                    style={({ pressed }) => [styles.unblockButton, pressed && styles.pressed]}>
+                    <Text style={styles.unblockText}>{t('Unblock')}</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('Log out')}
@@ -657,6 +714,31 @@ const baseStyles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: '#38302A',
+  },
+  blockedRow: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  blockedName: {
+    flex: 1,
+    color: '#F3F0EB',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  unblockButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: '#49321F',
+    borderRadius: 14,
+  },
+  unblockText: {
+    color: '#F28C28',
+    fontSize: 13,
+    fontWeight: '700',
   },
   logoutButton: {
     minHeight: 52,
