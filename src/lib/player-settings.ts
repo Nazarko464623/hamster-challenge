@@ -4,6 +4,13 @@ import type { ImagePickerAsset } from 'expo-image-picker';
 import { Platform } from 'react-native';
 
 import { supabase } from '@/lib/supabase';
+import {
+  bytesToArrayBuffer,
+  decodeBase64ToBytes,
+  getAssetMimeAndExtension,
+  parseDataUrl,
+  prepareWebImage,
+} from '@/lib/media-upload';
 
 export type PlayerPreferences = {
   notificationsEnabled: boolean;
@@ -79,7 +86,6 @@ export async function savePlayerTags(tags: string, userKey = 'default') {
 }
 
 const avatarStorageKey = 'hamster-battle:player-avatar:v1';
-const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 let legacyDefaultCleaned = false;
 
 export type StoredAvatarState = {
@@ -255,115 +261,6 @@ export async function renamePlayerAvatar(
   }
 }
 
-function decodeBase64ToBytes(base64: string): Uint8Array {
-  const clean = base64.replace(/[^A-Za-z0-9+/=]/g, '');
-  const padding = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
-  const byteLength = Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
-  const bytes = new Uint8Array(byteLength);
-
-  let byteIndex = 0;
-  for (let i = 0; i < clean.length; i += 4) {
-    const c0 = BASE64_CHARS.indexOf(clean[i]);
-    const c1 = BASE64_CHARS.indexOf(clean[i + 1]);
-    const c2 = BASE64_CHARS.indexOf(clean[i + 2]);
-    const c3 = BASE64_CHARS.indexOf(clean[i + 3]);
-
-    const chunk =
-      ((c0 === -1 ? 0 : c0) << 18) |
-      ((c1 === -1 ? 0 : c1) << 12) |
-      ((c2 === -1 ? 0 : c2) << 6) |
-      (c3 === -1 ? 0 : c3);
-    if (byteIndex < byteLength) bytes[byteIndex++] = (chunk >> 16) & 0xff;
-    if (byteIndex < byteLength) bytes[byteIndex++] = (chunk >> 8) & 0xff;
-    if (byteIndex < byteLength) bytes[byteIndex++] = chunk & 0xff;
-  }
-
-  return bytes;
-}
-
-function getAssetMimeAndExtension(asset: Pick<ImagePickerAsset, 'uri' | 'mimeType' | 'fileName'>): {
-  contentType: string;
-  extension: string;
-} {
-  const mime = asset.mimeType?.toLowerCase().trim();
-  if (mime === 'image/png') return { contentType: 'image/png', extension: 'png' };
-  if (mime === 'image/webp') return { contentType: 'image/webp', extension: 'webp' };
-  if (mime === 'image/gif') return { contentType: 'image/gif', extension: 'gif' };
-  if (mime && mime.startsWith('image/')) {
-    const sub = mime.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'jpg';
-    return { contentType: mime, extension: sub === 'jpeg' ? 'jpg' : sub };
-  }
-  const sourceName = asset.fileName || asset.uri;
-  const ext = sourceName.split('?')[0].split('.').pop()?.toLowerCase();
-  if (ext === 'png') return { contentType: 'image/png', extension: 'png' };
-  if (ext === 'webp') return { contentType: 'image/webp', extension: 'webp' };
-  return { contentType: 'image/jpeg', extension: 'jpg' };
-}
-
-function parseDataUrl(dataUrl: string): { bytes: Uint8Array; contentType: string; extension: string } | null {
-  const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(dataUrl);
-  if (!match) {
-    return null;
-  }
-  const contentType = match[1].toLowerCase();
-  const base64 = match[2];
-  const ext = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
-  return {
-    bytes: decodeBase64ToBytes(base64),
-    contentType,
-    extension: ext,
-  };
-}
-
-async function prepareWebAvatar(
-  uri: string
-): Promise<{ dataUrl: string; bytes: Uint8Array; contentType: string; extension: string } | null> {
-  if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') {
-    return null;
-  }
-
-  return await new Promise((resolve) => {
-    const img = new window.Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      try {
-        const maxSide = 512;
-        const naturalW = img.naturalWidth || img.width || maxSide;
-        const naturalH = img.naturalHeight || img.height || maxSide;
-        const scale = Math.min(1, maxSide / Math.max(naturalW, naturalH));
-        const width = Math.max(1, Math.round(naturalW * scale));
-        const height = Math.max(1, Math.round(naturalH * scale));
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(null);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-        const base64 = dataUrl.split(',')[1] ?? '';
-        if (!base64) {
-          resolve(null);
-          return;
-        }
-        resolve({
-          dataUrl,
-          bytes: decodeBase64ToBytes(base64),
-          contentType: 'image/jpeg',
-          extension: 'jpg',
-        });
-      } catch {
-        resolve(null);
-      }
-    };
-    img.onerror = () => resolve(null);
-    img.src = uri;
-  });
-}
-
 async function uploadAvatarBytesToSupabase(
   userId: string,
   bytes: Uint8Array,
@@ -373,7 +270,7 @@ async function uploadAvatarBytesToSupabase(
   if (bytes.byteLength === 0) {
     return null;
   }
-  const bodyBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const bodyBuffer = bytesToArrayBuffer(bytes);
   const avatarPath = `${userId}/avatars/${Date.now()}.${extension}`;
   const { error: uploadError } = await supabase.storage
     .from('battle-artwork')
@@ -419,7 +316,7 @@ export async function persistPickedAvatar(
   let bytes: Uint8Array | null = null;
   let localFallbackUri: string | null = null;
 
-  const webPrepared = await prepareWebAvatar(asset.uri);
+  const webPrepared = await prepareWebImage(asset.uri, 512);
   if (webPrepared) {
     bytes = webPrepared.bytes;
     contentType = webPrepared.contentType;

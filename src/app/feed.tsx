@@ -42,6 +42,7 @@ import {
 } from '@/lib/player-settings';
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { BattleMedia } from '@/components/battle-media';
+import type { PickedMediaAsset } from '@/lib/media-upload';
 import {
   BATTLE_STATUS_LABELS,
   BattleClosedError,
@@ -309,10 +310,10 @@ export default function FeedScreen() {
 
   const handleJoinBattle = async (
     battleId: string,
-    artworkUri: string,
+    artwork: string | PickedMediaAsset,
     mediaType: 'image' | 'video'
   ) => {
-    const entry = await addBattleEntry(battleId, artworkUri, mediaType, displayName);
+    const entry = await addBattleEntry(battleId, artwork, mediaType, displayName);
     setPinnedBattleIds((current) => [...new Set([...current, battleId])]);
     await setBattlePinned(displayName, battleId, true);
     setCreatedBattles((current) =>
@@ -749,7 +750,7 @@ function HomeContent({
   onTogglePin: (battleId: string, pinned: boolean) => void;
   onJoinBattle: (
     battleId: string,
-    artworkUri: string,
+    artwork: string | PickedMediaAsset,
     mediaType: 'image' | 'video'
   ) => Promise<UserBattleEntry>;
   onSetEntryVote: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
@@ -799,8 +800,12 @@ function HomeContent({
 
     const result =
       source === 'camera'
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85 })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.85 });
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85, base64: true })
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images', 'videos'],
+            quality: 0.85,
+            base64: true,
+          });
     if (result.canceled) {
       return;
     }
@@ -809,7 +814,7 @@ function HomeContent({
       const asset = result.assets[0];
       await onJoinBattle(
         participationBattle.id,
-        asset.uri,
+        asset,
         asset.type === 'video' ? 'video' : 'image'
       );
       setParticipationBattle(null);
@@ -894,88 +899,22 @@ function HomeContent({
         </ScrollView>
       )}
 
-      {status === 'live' && visibleLiveBattles.map((battle) => {
-        const stage = getBattleStatus(battle, now);
-        const battleOwner = ('owner' in battle && typeof battle.owner === 'string' && battle.owner) ? battle.owner : 'Player';
-        return (
-        <View key={battle.id} style={styles.battleCard}>
-          <PinButton
-            pinned={pinnedBattleIds.includes(battle.id)}
-            onPress={() => onTogglePin(battle.id, !pinnedBattleIds.includes(battle.id))}
-          />
-          <View style={styles.battleHeaderRow}>
-            <View style={styles.battleTagRow}>
-              <View style={styles.battleCategory}>
-                <Text style={styles.battleCategoryIcon}>{battle.icon}</Text>
-                <Text style={styles.battleCategoryText}>{battle.category}</Text>
-              </View>
-              <BattleStageBadge stage={stage} />
-            </View>
-            <View style={styles.battleCreatorBadge}>
-              <UserAvatar
-                name={battleOwner}
-                uri={battleOwner === displayName ? userAvatar : undefined}
-                size={22}
-              />
-              <Text style={styles.battleCreatorText}>{battleOwner}</Text>
-            </View>
-          </View>
-          <Text style={styles.battleTitle}>{battle.title}</Text>
-           {'owner' in battle && <Text style={styles.battleOwner}>Created by {battle.owner}</Text>}
-           {'entries' in battle && battle.entries && battle.entries.length > 0 && (
-             <BattleEntries
-               entries={battle.entries}
-               votingOpen={stage === 'active'}
-               onSetVote={onSetEntryVote}
-             />
-           )}
-           {'artworkUrl' in battle && battle.artworkUrl && !('entries' in battle && battle.entries?.length) && (
-             <BattleMedia
-               source={battle.artworkUrl}
-               mediaType={'artworkMediaType' in battle ? battle.artworkMediaType ?? 'image' : 'image'}
-               style={styles.battleArtwork}
-             />
-           )}
-           {(stage === 'open' || ('joined' in battle && battle.joined)) && (
-             <Pressable
-               accessibilityRole="button"
-               accessibilityLabel={
-                 'joined' in battle && battle.joined
-                   ? `Entry submitted for ${battle.title}`
-                   : `Join ${battle.title}`
-               }
-               accessibilityState={{ disabled: 'joined' in battle && battle.joined }}
-               disabled={'joined' in battle && battle.joined}
-               onPress={() => {
-                 setParticipationError(null);
-                 setParticipationBattle(battle);
-               }}
-               style={({ pressed }) => [
-                 styles.joinButton,
-                 'joined' in battle && battle.joined && styles.joinedBattleButton,
-                 pressed && { opacity: 0.75 },
-               ]}>
-               <Text
-                 style={[
-                   styles.joinButtonText,
-                   'joined' in battle && battle.joined && styles.joinedBattleButtonText,
-                 ]}>
-                 {'joined' in battle && battle.joined ? 'Entry submitted' : 'Join this battle'}
-               </Text>
-             </Pressable>
-           )}
-          <View style={styles.battleMeta}>
-            <Text style={styles.battleMetaText}>
-              ◷ {'endsAt' in battle ? describeBattleStatus(battle, now) : battle.time}
-            </Text>
-            <Text style={styles.battleMetaText}>{battle.players} players</Text>
-            {'joined' in battle && battle.joined && (
-              <Text style={styles.battleJoined}>✓ You’re in</Text>
-            )}
-          </View>
-        </View>
-        );
-      })}
+      {status === 'live' && visibleLiveBattles.map((battle) => (
+        <BattleCard
+          key={battle.id}
+          battle={battle}
+          now={now}
+          pinned={pinnedBattleIds.includes(battle.id)}
+          displayName={displayName}
+          userAvatar={userAvatar}
+          onTogglePin={onTogglePin}
+          onPressJoin={(selectedBattle) => {
+            setParticipationError(null);
+            setParticipationBattle(selectedBattle);
+          }}
+          onSetEntryVote={onSetEntryVote}
+        />
+      ))}
       {status === 'live' && visibleLiveBattles.length === 0 && (
         <View style={styles.emptyMineCard}>
           <Text style={styles.emptyMineTitle}>No live battles</Text>
@@ -989,12 +928,19 @@ function HomeContent({
         </View>
       )}
       {status === 'ended' && userEndedBattles.map((battle) => (
-        <CreatedBattleCard
+        <BattleCard
           key={battle.id}
           battle={battle}
+          now={now}
+          pinned={pinnedBattleIds.includes(battle.id)}
           displayName={displayName}
           userAvatar={userAvatar}
           onTogglePin={onTogglePin}
+          onPressJoin={(selectedBattle) => {
+            setParticipationError(null);
+            setParticipationBattle(selectedBattle);
+          }}
+          onSetEntryVote={onSetEntryVote}
         />
       ))}
       {status === 'mine' && mineBattlesCount === 0 && (
@@ -1005,35 +951,51 @@ function HomeContent({
         </View>
       )}
       {status === 'mine' && mineLiveBattles.map((battle) => (
-        <View key={battle.id} style={styles.battleCard}>
-          <PinButton pinned onPress={() => onTogglePin(battle.id, false)} />
-          <View style={styles.battleCategory}>
-            <Text style={styles.battleCategoryIcon}>{battle.icon}</Text>
-            <Text style={styles.battleCategoryText}>{battle.category}</Text>
-          </View>
-          <Text style={styles.battleTitle}>{battle.title}</Text>
-          <View style={styles.battleMeta}>
-            <Text style={styles.battleMetaText}>◷ {battle.time}</Text>
-            <Text style={styles.battleMetaText}>{battle.players} players</Text>
-          </View>
-        </View>
-      ))}
-      {status === 'mine' && mineEndedBattles.map((battle) => (
-        <CreatedBattleCard
+        <BattleCard
           key={battle.id}
           battle={battle}
+          now={now}
+          pinned
           displayName={displayName}
           userAvatar={userAvatar}
           onTogglePin={onTogglePin}
+          onPressJoin={(selectedBattle) => {
+            setParticipationError(null);
+            setParticipationBattle(selectedBattle);
+          }}
+          onSetEntryVote={onSetEntryVote}
+        />
+      ))}
+      {status === 'mine' && mineEndedBattles.map((battle) => (
+        <BattleCard
+          key={battle.id}
+          battle={battle}
+          now={now}
+          pinned
+          displayName={displayName}
+          userAvatar={userAvatar}
+          onTogglePin={onTogglePin}
+          onPressJoin={(selectedBattle) => {
+            setParticipationError(null);
+            setParticipationBattle(selectedBattle);
+          }}
+          onSetEntryVote={onSetEntryVote}
         />
       ))}
       {status === 'mine' && createdBattles.map((battle) => (
-        <CreatedBattleCard
+        <BattleCard
           key={battle.id}
           battle={battle}
+          now={now}
+          pinned={pinnedBattleIds.includes(battle.id)}
           displayName={displayName}
           userAvatar={userAvatar}
           onTogglePin={onTogglePin}
+          onPressJoin={(selectedBattle) => {
+            setParticipationError(null);
+            setParticipationBattle(selectedBattle);
+          }}
+          onSetEntryVote={onSetEntryVote}
         />
       ))}
       </ScrollView>
@@ -1153,7 +1115,19 @@ function BattleEntryCard({
 
   return (
     <View style={styles.entryCard}>
-      <BattleMedia source={entry.mediaUrl} mediaType={entry.mediaType} style={styles.entryMedia} />
+      <BattleMedia
+        fallback={
+          <View style={styles.entryMediaFallback}>
+            <Text style={styles.entryMediaFallbackIcon}>
+              {entry.mediaType === 'video' ? '🎬' : '📷'}
+            </Text>
+            <Text style={styles.entryMediaFallbackText}>Media preview</Text>
+          </View>
+        }
+        mediaType={entry.mediaType}
+        source={entry.mediaUrl}
+        style={styles.entryMedia}
+      />
       <Text numberOfLines={1} style={styles.entryCreator}>{entry.creator}</Text>
       {canVote ? (
         <View style={styles.voteChoices}>
@@ -1200,43 +1174,218 @@ function BattleEntryCard({
   );
 }
 
-function CreatedBattleCard({
+function getBattleDescription(battle: UserBattle, stage: BattleStage) {
+  const customRules = battle.rules?.trim();
+  if (customRules) {
+    return customRules;
+  }
+  if (stage === 'open') {
+    return 'Submit your best shot or clip before entries close and earn community votes.';
+  }
+  if (stage === 'active') {
+    return 'Entries are locked. Swipe through submissions and vote for the best one.';
+  }
+  return 'Voting has wrapped up. Check out the winning entry and final standings.';
+}
+
+function BattleCard({
   battle,
+  now,
+  pinned,
   displayName,
   userAvatar,
   onTogglePin,
+  onPressJoin,
+  onSetEntryVote,
 }: {
   battle: UserBattle;
+  now: number;
+  pinned: boolean;
   displayName: string;
   userAvatar?: string | null;
   onTogglePin: (battleId: string, pinned: boolean) => void;
+  onPressJoin?: (battle: UserBattle) => void;
+  onSetEntryVote?: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
 }) {
   const styles = useThemedStyles(baseStyles);
+  const { mode } = useAppTheme();
+  const [rulesExpanded, setRulesExpanded] = useState(false);
+
+  const stage = getBattleStatus(battle, now);
+  const battleOwner =
+    typeof battle.owner === 'string' && battle.owner.trim() ? battle.owner.trim() : 'Player';
+  const winners = getBattleWinners(battle.entries ?? []);
+  const leadWinner = stage !== 'open' ? (winners[0] ?? null) : null;
+  const isShowingWinner = leadWinner !== null;
+  const featuredAvatarName = leadWinner ? leadWinner.creator : battleOwner;
+  const featuredLabel = leadWinner
+    ? winners.length > 1
+      ? `👑 ${leadWinner.creator} +${winners.length - 1}`
+      : `👑 ${leadWinner.creator}`
+    : battleOwner;
+  const featuredAvatarUri =
+    leadWinner?.isMine || featuredAvatarName === displayName ? userAvatar : undefined;
+  const coverSource = leadWinner?.mediaUrl ?? battle.artworkUrl ?? battle.entries?.[0]?.mediaUrl;
+  const coverType = leadWinner?.mediaUrl
+    ? leadWinner.mediaType
+    : battle.artworkUrl
+      ? (battle.artworkMediaType ?? 'image')
+      : (battle.entries?.[0]?.mediaType ?? 'image');
+  const entriesCount = battle.entries?.length ?? 0;
+  const totalVotes = (battle.entries ?? []).reduce(
+    (sum, entry) => sum + entry.likes + entry.dislikes,
+    0
+  );
+  const description = getBattleDescription(battle, stage);
+  const canExpand = description.length > 78;
+  const timeSummary = battle.endsAt ? describeBattleStatus(battle, now) : battle.time;
+
+  const heroFallback = (
+    <View style={styles.battleHeroFallback}>
+      <View style={styles.battleHeroGlow} />
+      <Text style={styles.battleHeroEmoji}>{battle.icon || '⚡'}</Text>
+    </View>
+  );
+
   return (
     <View style={styles.battleCard}>
-      <PinButton pinned onPress={() => onTogglePin(battle.id, false)} />
-      <View style={styles.battleCategory}>
-        <Text style={styles.battleCategoryIcon}>{battle.icon}</Text>
-        <Text style={styles.battleCategoryText}>{battle.category}</Text>
+      <View style={styles.battleHero}>
+        {coverSource ? (
+          <BattleMedia
+            fallback={heroFallback}
+            mediaType={coverType}
+            source={coverSource}
+            style={styles.battleHeroMedia}
+          />
+        ) : (
+          heroFallback
+        )}
+
+        <View style={styles.battleHeroTopRow}>
+          <View
+            accessibilityLabel={
+              isShowingWinner
+                ? `${stage === 'ended' ? 'Winner' : 'Leader'}: ${featuredAvatarName}`
+                : `Host: ${battleOwner}`
+            }
+            style={styles.battleAuthorPillWrap}>
+            <View
+              style={[
+                styles.battleAuthorAvatarRing,
+                mode === 'light' && styles.battleAuthorAvatarRingLight,
+              ]}>
+              <UserAvatar
+                name={featuredAvatarName}
+                uri={featuredAvatarUri}
+                size={32}
+              />
+            </View>
+            <View
+              style={[
+                styles.battleAuthorNamePill,
+                isShowingWinner && styles.battleAuthorNamePillWinner,
+              ]}>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.battleAuthorNameText,
+                  isShowingWinner && styles.battleAuthorWinnerText,
+                ]}>
+                {featuredLabel}
+              </Text>
+            </View>
+          </View>
+
+          <PinButton pinned={pinned} onPress={() => onTogglePin(battle.id, !pinned)} />
+        </View>
+
+        <View style={styles.battleHeroBottomRow}>
+          <View style={styles.battleCategoryOverlay}>
+            <Text style={styles.battleCategoryIcon}>{battle.icon}</Text>
+            <Text style={styles.battleCategoryOverlayText}>{battle.category}</Text>
+          </View>
+          <BattleStageBadge stage={stage} />
+        </View>
       </View>
-      <Text style={styles.battleTitle}>{battle.title}</Text>
-      {battle.artworkUrl && (
-        <BattleMedia
-          source={battle.artworkUrl}
-          mediaType={battle.artworkMediaType ?? 'image'}
-          style={styles.battleArtwork}
-        />
-      )}
-      <View style={styles.battleCreatorRow}>
-        <UserAvatar name={battle.owner || displayName} uri={userAvatar} size={28} />
-        <Text style={styles.createdByText}>Created by you · {battle.time}</Text>
+
+      <View style={styles.battleCardBody}>
+        <Text style={styles.battleTitle}>{battle.title}</Text>
+
+        <Text
+          numberOfLines={rulesExpanded ? undefined : 2}
+          style={styles.battleDescription}>
+          {description}
+        </Text>
+        {canExpand && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={rulesExpanded ? 'Show less' : 'Show more'}
+            onPress={() => setRulesExpanded((prev) => !prev)}
+            style={styles.moreLinkButton}>
+            <Text style={styles.moreLinkText}>{rulesExpanded ? 'show less' : 'more......'}</Text>
+          </Pressable>
+        )}
+
+        {stage !== 'ended' && battle.entries && battle.entries.length > 0 && onSetEntryVote && (
+          <BattleEntries
+            entries={battle.entries}
+            votingOpen={stage === 'active'}
+            onSetVote={onSetEntryVote}
+          />
+        )}
+
+        {stage === 'ended' && <BattleResults entries={battle.entries ?? []} />}
+
+        {stage !== 'ended' && (stage === 'open' || Boolean(battle.joined)) && onPressJoin && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              battle.joined ? `Entry submitted for ${battle.title}` : `Join ${battle.title}`
+            }
+            accessibilityState={{ disabled: Boolean(battle.joined) }}
+            disabled={Boolean(battle.joined)}
+            onPress={() => onPressJoin(battle)}
+            style={({ pressed }) => [
+              styles.joinButton,
+              battle.joined && styles.joinedBattleButton,
+              pressed && { opacity: 0.75 },
+            ]}>
+            <Text
+              style={[
+                styles.joinButtonText,
+                battle.joined && styles.joinedBattleButtonText,
+              ]}>
+              {battle.joined ? '✓ Entry submitted' : 'Join this battle'}
+            </Text>
+          </Pressable>
+        )}
+
+        <View style={styles.battleFooter}>
+          <View style={styles.battleFooterStats}>
+            <View style={styles.battleFooterStat}>
+              <SymbolView
+                name={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
+                size={15}
+                tintColor={themeColor('#AAA39A', mode, 'tintColor')}
+              />
+              <Text style={styles.battleFooterStatText}>{battle.players}</Text>
+            </View>
+            <View style={styles.battleFooterStat}>
+              <SymbolView
+                name={{ ios: 'flame.fill', android: 'local_fire_department', web: 'local_fire_department' }}
+                size={15}
+                tintColor={themeColor('#F28C28', mode, 'tintColor')}
+              />
+              <Text style={styles.battleFooterStatText}>
+                {totalVotes > 0 ? totalVotes : entriesCount}
+              </Text>
+            </View>
+            {battle.joined && <Text style={styles.battleJoined}>✓ In</Text>}
+          </View>
+
+          <Text style={styles.battleFooterTime}>{timeSummary}</Text>
+        </View>
       </View>
-      <View style={styles.battleStageRow}>
-        <BattleStageBadge stage={getBattleStatus(battle)} />
-        <Text style={styles.battleMetaText}>{describeBattleStatus(battle)}</Text>
-      </View>
-      {battle.rules ? <Text style={styles.battleMetaText}>{battle.rules}</Text> : null}
-      {getBattleStatus(battle) === 'ended' && <BattleResults entries={battle.entries ?? []} />}
     </View>
   );
 }
@@ -2507,16 +2656,14 @@ const baseStyles = StyleSheet.create({
     elevation: 3,
   },
   pinButton: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    zIndex: 1,
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 16,
-    backgroundColor: '#202020',
+    borderRadius: 17,
+    backgroundColor: '#171717',
+    borderWidth: 1,
+    borderColor: '#49321F',
   },
   emptyMineCard: {
     alignItems: 'center',
@@ -3073,7 +3220,7 @@ const baseStyles = StyleSheet.create({
     borderRadius: 22,
   },
   selectedBattleFilter: {
-    backgroundColor: '#D96B0B',
+    backgroundColor: '#F28C28',
   },
   battleFilterText: {
     color: '#AAA39A',
@@ -3115,15 +3262,119 @@ const baseStyles = StyleSheet.create({
     fontWeight: '600',
   },
   battleCard: {
-    marginTop: 14,
-    padding: 16,
-    borderRadius: 22,
-    backgroundColor: '#171717',
+    marginTop: 16,
+    borderRadius: 24,
+    backgroundColor: '#222222',
+    borderWidth: 1,
+    borderColor: '#332719',
+    overflow: 'hidden',
     shadowColor: '#706050',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  battleHero: {
+    position: 'relative',
+    width: '100%',
+    height: 188,
+    backgroundColor: '#29231D',
+    overflow: 'hidden',
+  },
+  battleHeroMedia: {
+    width: '100%',
+    height: '100%',
+  },
+  battleHeroFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#29231D',
+  },
+  battleHeroGlow: {
+    position: 'absolute',
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    backgroundColor: '#3A2919',
+  },
+  battleHeroEmoji: {
+    fontSize: 54,
+  },
+  battleHeroTopRow: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  battleAuthorPillWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+  },
+  battleAuthorAvatarRing: {
+    zIndex: 2,
+    borderRadius: 19,
+    borderWidth: 2,
+    borderColor: '#171717',
+    backgroundColor: '#171717',
+  },
+  battleAuthorAvatarRingLight: {
+    borderColor: '#FFFFFF',
+    backgroundColor: '#FFFFFF',
+  },
+  battleAuthorNamePill: {
+    marginLeft: -10,
+    paddingLeft: 16,
+    paddingRight: 12,
+    paddingVertical: 5,
+    borderRadius: 16,
+    backgroundColor: '#FFE6C7',
+    maxWidth: 210,
+  },
+  battleAuthorNamePillWinner: {
+    backgroundColor: '#F28C28',
+  },
+  battleAuthorNameText: {
+    color: '#171717',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  battleAuthorWinnerText: {
+    color: '#171717',
+  },
+  battleHeroBottomRow: {
+    position: 'absolute',
+    bottom: 10,
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  battleCategoryOverlay: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: '#171717',
+    borderWidth: 1,
+    borderColor: '#49321F',
+  },
+  battleCategoryOverlayText: {
+    color: '#F3F0EB',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  battleCardBody: {
+    padding: 16,
   },
   battleCategory: {
     alignSelf: 'flex-start',
@@ -3144,9 +3395,25 @@ const baseStyles = StyleSheet.create({
     fontWeight: '500',
   },
   battleTitle: {
-    marginTop: 9,
     color: '#F3F0EB',
-    fontSize: 16,
+    fontSize: 19,
+    fontWeight: '700',
+    lineHeight: 24,
+  },
+  battleDescription: {
+    marginTop: 8,
+    color: '#D2CCC4',
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  moreLinkButton: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    paddingVertical: 2,
+  },
+  moreLinkText: {
+    color: '#F5A047',
+    fontSize: 13,
     fontWeight: '600',
   },
   battleOwner: {
@@ -3238,15 +3505,33 @@ const baseStyles = StyleSheet.create({
     paddingRight: 4,
   },
   entryCard: {
-    width: 220,
+    width: 210,
     padding: 8,
     borderRadius: 16,
-    backgroundColor: '#222222',
+    backgroundColor: '#29231D',
+    borderWidth: 1,
+    borderColor: '#49321F',
   },
   entryMedia: {
     width: '100%',
-    height: 130,
+    height: 120,
     borderRadius: 11,
+    backgroundColor: '#202020',
+  },
+  entryMediaFallback: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: '#202020',
+  },
+  entryMediaFallbackIcon: {
+    fontSize: 24,
+  },
+  entryMediaFallbackText: {
+    color: '#AAA39A',
+    fontSize: 11,
+    fontWeight: '500',
   },
   entryCreator: {
     marginTop: 8,
@@ -3384,6 +3669,35 @@ const baseStyles = StyleSheet.create({
     color: '#F3F0EB',
     fontSize: 15,
     fontWeight: '600',
+  },
+  battleFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#332719',
+  },
+  battleFooterStats: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  battleFooterStat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  battleFooterStatText: {
+    color: '#F3F0EB',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  battleFooterTime: {
+    color: '#AAA39A',
+    fontSize: 12,
+    fontWeight: '500',
   },
   battleMeta: {
     flexDirection: 'row',

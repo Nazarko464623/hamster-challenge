@@ -1,6 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { BattleMediaType } from '@/components/battle-media';
+import {
+  resolveMediaUploadPayload,
+  type PickedMediaAsset,
+} from '@/lib/media-upload';
 import { isNetworkUnavailableError } from '@/lib/network-errors';
 import { supabase } from '@/lib/supabase';
 
@@ -159,10 +163,11 @@ function storageKey(user: string) {
 
 export async function addBattleEntry(
   battleId: string,
-  artworkUri: string,
+  artwork: string | PickedMediaAsset,
   mediaType: BattleMediaType,
   creator: string
 ): Promise<UserBattleEntry> {
+  const artworkUri = typeof artwork === 'string' ? artwork : artwork.uri;
   const { data: sessionData } = await supabase.auth.getSession();
   const user = sessionData.session?.user;
   if (!user || !isUuid(battleId)) {
@@ -194,14 +199,13 @@ export async function addBattleEntry(
     throw new BattleClosedError();
   }
 
-  const artworkPath = `${user.id}/entries/${Date.now()}.${mediaExtension(artworkUri, mediaType)}`;
-  const artworkResponse = await fetch(artworkUri);
-  const artworkData = await artworkResponse.arrayBuffer();
+  const payload = await resolveMediaUploadPayload(artwork, mediaType);
+  const artworkPath = `${user.id}/entries/${Date.now()}.${payload.extension}`;
   const { error: uploadError } = await supabase.storage
     .from('battle-artwork')
-    .upload(artworkPath, artworkData, {
+    .upload(artworkPath, payload.bodyBuffer, {
       upsert: false,
-      contentType: artworkResponse.headers.get('content-type') ?? mediaContentType(mediaType),
+      contentType: payload.contentType,
     });
   if (uploadError) {
     if (isSupabaseSetupError(uploadError)) {
@@ -209,7 +213,7 @@ export async function addBattleEntry(
         id: `local-${Date.now()}`,
         creator,
         isMine: true,
-        mediaUrl: artworkUri,
+        mediaUrl: payload.dataUrl ?? artworkUri,
         mediaType,
         likes: 0,
         dislikes: 0,
@@ -238,7 +242,7 @@ export async function addBattleEntry(
         id: `local-${Date.now()}`,
         creator,
         isMine: true,
-        mediaUrl: artworkUri,
+        mediaUrl: payload.dataUrl ?? artworkUri,
         mediaType,
         likes: 0,
         dislikes: 0,
@@ -373,22 +377,10 @@ export type CreateBattleInput = {
   customCategory?: string;
   durationDays: number;
   artworkUri: string;
+  artworkAsset?: PickedMediaAsset;
   mediaType: BattleMediaType;
   owner: string;
 };
-
-function mediaExtension(uri: string, mediaType: BattleMediaType) {
-  const extension = uri.split('?')[0].split('.').pop()?.toLowerCase();
-  return extension && /^[a-z0-9]+$/.test(extension)
-    ? extension
-    : mediaType === 'video'
-      ? 'mp4'
-      : 'jpg';
-}
-
-function mediaContentType(mediaType: BattleMediaType) {
-  return mediaType === 'video' ? 'video/mp4' : 'image/jpeg';
-}
 
 export async function createBattleWithEntry(input: CreateBattleInput): Promise<UserBattle | null> {
   const { data: sessionData } = await supabase.auth.getSession();
@@ -399,14 +391,13 @@ export async function createBattleWithEntry(input: CreateBattleInput): Promise<U
 
   const durationDays = Math.min(7, Math.max(1, Math.round(input.durationDays)));
   const endsAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
-  const artworkPath = `${user.id}/${Date.now()}.${mediaExtension(input.artworkUri, input.mediaType)}`;
-  const artworkResponse = await fetch(input.artworkUri);
-  const artworkData = await artworkResponse.arrayBuffer();
+  const payload = await resolveMediaUploadPayload(input.artworkAsset ?? input.artworkUri, input.mediaType);
+  const artworkPath = `${user.id}/${Date.now()}.${payload.extension}`;
   const { error: uploadError } = await supabase.storage
     .from('battle-artwork')
-    .upload(artworkPath, artworkData, {
+    .upload(artworkPath, payload.bodyBuffer, {
       upsert: false,
-      contentType: artworkResponse.headers.get('content-type') ?? mediaContentType(input.mediaType),
+      contentType: payload.contentType,
     });
   if (uploadError) {
     throw uploadError;
