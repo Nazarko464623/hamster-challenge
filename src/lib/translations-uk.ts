@@ -190,6 +190,16 @@ export const uk = {
   'The new password must be different from the old one.': 'Новий пароль має відрізнятися від старого.',
   'Could not save the new password. Ask for a new code and try again.':
     'Не вдалося зберегти новий пароль. Попросіть новий код і спробуйте ще раз.',
+  // Delete account (SCRUM-64)
+  'Delete account': 'Видалити акаунт',
+  'Delete your account?': 'Видалити акаунт?',
+  'Your profile, battles, entries, votes, messages and photos will be deleted forever. This cannot be undone.':
+    'Ваш профіль, батли, роботи, голоси, повідомлення і фото буде видалено назавжди. Скасувати це неможливо.',
+  'Yes, delete forever': 'Так, видалити назавжди',
+  'Deleting…': 'Видаляємо…',
+  Cancel: 'Скасувати',
+  'Could not delete the account. Check your connection and try again.':
+    'Не вдалося видалити акаунт. Перевірте з’єднання і спробуйте ще раз.',
 
   // Messages
   'Could not load messages. Check your connection and try again.':
