@@ -57,13 +57,32 @@ begin
   from unnest(array['prepare_new_battle', 'check_new_battle_entry', 'check_new_message', 'check_avatar_url']) as tg;
 
   insert into security_check(area, check_name, result, details)
-  values ('Structure', 'Votes only in Voting stage (policy)',
-    case when exists (select 1 from pg_policies where tablename = 'battle_entry_votes'
-                      and policyname = 'Players can vote on other entries during voting')
+  values ('Structure', 'Votes allowed until battle ends (policy)',
+    case when (
+                select count(*) = 3
+                from pg_policies
+                where tablename = 'battle_entry_votes'
+                  and policyname in (
+                    'Players can vote on other entries before battle ends',
+                    'Players can update their own votes before battle ends',
+                    'Players can remove their own votes before battle ends'
+                  )
+              )
           and not exists (select 1 from pg_policies where tablename = 'battle_entry_votes'
-                      and policyname = 'Players can vote on other entries in live battles')
+                      and policyname = 'Players can vote on other entries during voting')
          then 'PASS' else 'FAIL' end,
-    'needs 20261126140000_vote_only_in_voting_stage.sql');
+    'needs 20261208160000_votes_until_battle_ends.sql');
+
+  insert into security_check(area, check_name, result, details)
+  values ('Structure', 'Battle duration is stored in minutes',
+    case when exists (
+      select 1
+      from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'battles'
+        and column_name = 'duration_minutes'
+    ) then 'PASS' else 'FAIL' end,
+    'needs 20261208161500_battle_duration_minutes.sql');
 
   insert into security_check(area, check_name, result, details)
   values ('Structure', 'Nobody can list all uploaded files',
@@ -124,6 +143,25 @@ begin
         'sent 2999-01-01, stored ' || to_char(stored_ends, 'YYYY-MM-DD')];
     exception when others then
       results := results || array['Battles', 'End date is set by the server, not the app', 'SKIP', sqlerrm];
+    end;
+
+    begin
+      insert into public.battles (owner_id, title, category, duration_days, duration_minutes, ends_at)
+      values (u1, 'short battle check', 'Art', 1, 10, '2999-01-01')
+      returning created_at, ends_at into stored_created, stored_ends;
+      results := results || array['Battles', '10-minute duration is set by the server',
+        case when stored_ends - stored_created = interval '10 minutes' then 'PASS' else 'FAIL' end,
+        ''];
+    exception when others then
+      results := results || array['Battles', '10-minute duration is set by the server', 'FAIL', sqlerrm];
+    end;
+
+    begin
+      insert into public.battles (owner_id, title, category, duration_days, duration_minutes, ends_at)
+      values (u1, 'invalid duration check', 'Art', 1, 20, '2999-01-01');
+      results := results || array['Battles', 'Unsupported duration is rejected', 'FAIL', 'duration was accepted'];
+    exception when others then
+      results := results || array['Battles', 'Unsupported duration is rejected', 'PASS', ''];
     end;
 
     -- 2. create a battle for another player
@@ -211,9 +249,9 @@ begin
       -- 7. vote while entries are still open
       begin
         insert into public.battle_entry_votes (entry_id, voter_id) values (entry_id, u1);
-        results := results || array['Votes', 'No voting while entries are open', 'FAIL', 'vote accepted'];
+        results := results || array['Votes', 'Voting works while entries are open', 'PASS', ''];
       exception when others then
-        results := results || array['Votes', 'No voting while entries are open', 'PASS', ''];
+        results := results || array['Votes', 'Voting works while entries are open', 'FAIL', sqlerrm];
       end;
 
       -- move the test battle into the Voting stage
@@ -232,25 +270,18 @@ begin
         results := results || array['Entries', 'No new entries during voting', 'PASS', ''];
       end;
 
-      -- 9. vote during voting
-      begin
-        insert into public.battle_entry_votes (entry_id, voter_id) values (entry_id, u1);
-        results := results || array['Votes', 'Voting works in the Voting stage', 'PASS', ''];
-      exception when others then
-        results := results || array['Votes', 'Voting works in the Voting stage', 'FAIL', sqlerrm];
-      end;
-
+      -- 9. a vote cast while entries were open can still be changed during voting
       begin
         update public.battle_entry_votes as vote
         set vote_type = 'dislike'
         where vote.entry_id = test_block.entry_id and vote.voter_id = u1;
         if found then
-          results := results || array['Votes', 'Player can switch to dislike during voting', 'PASS', ''];
+          results := results || array['Votes', 'Player can change vote during voting', 'PASS', ''];
         else
-          results := results || array['Votes', 'Player can switch to dislike during voting', 'FAIL', 'vote was not updated'];
+          results := results || array['Votes', 'Player can change vote during voting', 'FAIL', 'vote was not updated'];
         end if;
       exception when others then
-        results := results || array['Votes', 'Player can switch to dislike during voting', 'FAIL', sqlerrm];
+        results := results || array['Votes', 'Player can change vote during voting', 'FAIL', sqlerrm];
       end;
 
       execute 'reset role';
@@ -264,12 +295,12 @@ begin
         set vote_type = 'like'
         where vote.entry_id = test_block.entry_id and vote.voter_id = u1;
         if found then
-          results := results || array['Votes', 'Voting closes after 24 hours', 'FAIL', 'vote was updated'];
+          results := results || array['Votes', 'Cannot change vote after battle ends', 'FAIL', 'vote was updated'];
         else
-          results := results || array['Votes', 'Voting closes after 24 hours', 'PASS', ''];
+          results := results || array['Votes', 'Cannot change vote after battle ends', 'PASS', ''];
         end if;
       exception when others then
-        results := results || array['Votes', 'Voting closes after 24 hours', 'PASS', ''];
+        results := results || array['Votes', 'Cannot change vote after battle ends', 'PASS', ''];
       end;
     end if;
 

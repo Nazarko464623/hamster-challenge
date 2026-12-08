@@ -131,7 +131,6 @@ export const uk = {
   'Choose from gallery': 'Вибрати з галереї',
   'Photo or video from gallery': 'Фото чи відео з галереї',
   'Players’ entries': 'Роботи гравців',
-  'Voting starts when entries close': 'Голосування почнеться після закриття подачі',
   'Like the entry by {name}': 'Лайк роботі {name}',
   'Dislike the entry by {name}': 'Дизлайк роботі {name}',
   'Couldn’t save vote': 'Не вдалося зберегти голос',
@@ -145,6 +144,9 @@ export const uk = {
   you: 'ви',
   'Unpin battle': 'Відкріпити батл',
   'Pin battle': 'Закріпити батл',
+  'Unpin entry': 'Відкріпити роботу',
+  'Pin entry': 'Закріпити роботу',
+  'Couldn’t save pin': 'Не вдалося зберегти закріплення',
 
   // Battle cards (SCRUM-54)
   'Media preview': 'Попередній перегляд',
@@ -355,8 +357,8 @@ export const uk = {
   'Pinned photos': 'Закріплені фото',
   'Photo collection': 'Колекція фото',
   'Your best moments, on display': 'Ваші найкращі моменти на виду',
-  'Pin your favorite entry photos here when they’re ready to share.':
-    'Закріплюйте тут улюблені фото робіт, коли захочете ними поділитися.',
+  'Pin your favorite entry photos and videos here.':
+    'Закріплюйте тут улюблені фото й відео робіт.',
   'Close photo menu': 'Закрити меню фото',
   'Profile photo': 'Фото профілю',
   'Choose new photo from gallery': 'Вибрати нове фото з галереї',
@@ -410,6 +412,8 @@ export const uk = {
   // Create battle
   'Battle media storage is missing. Run the battles migration in your Supabase project, then try again.':
     'Немає сховища для фото батлів. Запустіть міграцію батлів у Supabase і спробуйте ще раз.',
+  'Battle duration storage is missing. Run the duration migration in your Supabase project, then try again.':
+    'У базі немає підтримки нової тривалості батлів. Застосуйте міграцію тривалості батлів у Supabase і спробуйте ще раз.',
   'Could not create the battle. Please check your connection and try again.':
     'Не вдалося створити батл. Перевірте з’єднання і спробуйте ще раз.',
   'Creating Battle': 'Створення батлу',
@@ -423,8 +427,8 @@ export const uk = {
   Gallery: 'Галерея',
   'Remove media': 'Прибрати фото',
   'Runs for': 'Триває',
-  'Battle duration': 'Тривалість батлу',
   'Create battle': 'Створити батл',
+  'Battle duration': 'Тривалість батлу',
   'Creating…': 'Створюємо…',
 } as const satisfies Record<string, string>;
 

@@ -18,10 +18,17 @@ import Animated, {
 import Svg, { Path } from 'react-native-svg';
 
 import { BattleMedia, type BattleMediaType } from '@/components/battle-media';
-import { createBattleWithEntry, saveCreatedBattle, type UserBattle } from '@/lib/battles';
+import {
+  BATTLE_DURATION_OPTIONS,
+  createBattleWithEntry,
+  getBattleDurationTime,
+  saveCreatedBattle,
+  type BattleDurationMinutes,
+  type UserBattle,
+} from '@/lib/battles';
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { useI18n } from '@/components/language-provider';
-import { categoryLabel, formatDays, t, type TranslationKey } from '@/lib/i18n';
+import { categoryLabel, formatBattleTime, t, type TranslationKey } from '@/lib/i18n';
 
 const categories = ['sport', 'photo', 'art', 'music', 'gaming', 'food', 'other'] as const;
 
@@ -48,13 +55,16 @@ export default function CreateScreen() {
   const [title, setTitle] = useState('');
   const [customCategory, setCustomCategory] = useState('');
   const [category, setCategory] = useState<(typeof categories)[number] | null>(null);
-  const [durationDays, setDurationDays] = useState(1);
+  const [durationMinutes, setDurationMinutes] = useState<BattleDurationMinutes>(1440);
   const [artwork, setArtwork] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const artworkMediaType: BattleMediaType = artwork?.type === 'video' ? 'video' : 'image';
   const isCreateDisabled =
     !title.trim() || !category || (category === 'other' && !customCategory.trim()) || !artwork;
+  const durationIndex = BATTLE_DURATION_OPTIONS.findIndex(
+    (option) => option.minutes === durationMinutes
+  );
 
   const chooseArtwork = async (source: 'camera' | 'gallery') => {
     const permission =
@@ -100,7 +110,7 @@ export default function CreateScreen() {
       other: '✨',
     };
     const createdAt = new Date().toISOString();
-    const endsAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+    const endsAt = new Date(Date.now() + durationMinutes * 60_000).toISOString();
     const localArtworkUri =
       artworkMediaType === 'image' && artwork.base64 && artwork.base64.length <= 1_500_000
         ? `data:${artwork.mimeType || 'image/jpeg'};base64,${artwork.base64}`
@@ -112,7 +122,7 @@ export default function CreateScreen() {
       category: category[0].toUpperCase() + category.slice(1),
       icon: categoryIcons[category],
       rules: customCategory.trim(),
-      time: `${durationDays} ${durationDays === 1 ? 'day' : 'days'}`,
+      time: getBattleDurationTime(durationMinutes),
       artworkUrl: localArtworkUri,
       artworkMediaType,
       entries: [{
@@ -141,7 +151,7 @@ export default function CreateScreen() {
         title,
         category: category[0].toUpperCase() + category.slice(1),
         customCategory: category === 'other' ? customCategory : undefined,
-        durationDays,
+        durationMinutes,
         artworkUri: artwork.uri,
         artworkAsset: artwork,
         mediaType: artworkMediaType,
@@ -155,6 +165,8 @@ export default function CreateScreen() {
       setErrorMessage(
         message.includes('bucket not found')
           ? t('Battle media storage is missing. Run the battles migration in your Supabase project, then try again.')
+          : message.includes('duration_minutes')
+            ? t('Battle duration storage is missing. Run the duration migration in your Supabase project, then try again.')
           : message.includes('selected media') || message.includes('selected file')
             ? t((error as Error).message as TranslationKey)
             : t('Could not create the battle. Please check your connection and try again.')
@@ -269,12 +281,33 @@ export default function CreateScreen() {
 
         <View style={styles.fieldSection}>
           <Text style={styles.sectionLabel}>{t('Runs for')}</Text>
-          <View style={styles.sliderLabels}>
-            <Text style={styles.sliderValue}>{formatDays(1)}</Text>
-            <Text style={styles.sliderValue}>{formatDays(durationDays)}</Text>
-            <Text style={styles.sliderValue}>{formatDays(7)}</Text>
+          <Text style={styles.durationSelectedValue}>
+            {formatBattleTime(getBattleDurationTime(durationMinutes))}
+          </Text>
+          <Slider
+            accessibilityLabel={t('Battle duration')}
+            minimumValue={0}
+            maximumValue={BATTLE_DURATION_OPTIONS.length - 1}
+            step={1}
+            value={durationIndex}
+            onValueChange={(position) => {
+              const option = BATTLE_DURATION_OPTIONS[Math.round(position)];
+              if (option) {
+                setDurationMinutes(option.minutes);
+              }
+            }}
+            minimumTrackTintColor="#F28C28"
+            maximumTrackTintColor="#3A3530"
+            thumbTintColor="#F28C28"
+          />
+          <View style={styles.durationRangeLabels}>
+            <Text style={styles.durationRangeLabel}>
+              {formatBattleTime(BATTLE_DURATION_OPTIONS[0].time)}
+            </Text>
+            <Text style={styles.durationRangeLabel}>
+              {formatBattleTime(BATTLE_DURATION_OPTIONS[BATTLE_DURATION_OPTIONS.length - 1].time)}
+            </Text>
           </View>
-          <Slider accessibilityLabel={t('Battle duration')} minimumValue={1} maximumValue={7} step={1} value={durationDays} onValueChange={setDurationDays} minimumTrackTintColor="#F28C28" maximumTrackTintColor="#3A3530" thumbTintColor="#F28C28" />
         </View>
       </ScrollView>
 
@@ -602,14 +635,6 @@ const baseStyles = StyleSheet.create({
     color: '#F3F0EB',
     fontSize: 13,
   },
-  sliderLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  sliderValue: {
-    color: '#AAA39A',
-    fontSize: 13,
-  },
   optionGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -660,8 +685,20 @@ const baseStyles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 2,
   },
-  durationPill: {
-    flex: 1,
+  durationSelectedValue: {
+    marginBottom: 8,
+    color: '#F3F0EB',
+    fontSize: 16,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  durationRangeLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  durationRangeLabel: {
+    color: '#AAA39A',
+    fontSize: 12,
   },
   votingPill: {
     flex: 1,

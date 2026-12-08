@@ -108,13 +108,37 @@ export function formatPoints(points: number) {
   return `${value} pts`;
 }
 
-/**
- * Battle duration saved with the battle, e.g. "3 days" (always stored in English),
- * shown in the current language.
- */
+/** Formats saved English duration values in the current language. */
 export function formatBattleTime(time: string) {
-  const match = /^(\d+)\s+days?$/i.exec(time.trim());
-  return match ? formatDays(Number(match[1])) : time;
+  const match = /^(\d+)\s+(minutes?|hours?|days?)$/i.exec(time.trim());
+  if (!match) {
+    return time;
+  }
+  const count = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  if (unit.startsWith('minute')) {
+    return formatBattleDuration(count);
+  }
+  if (unit.startsWith('hour')) {
+    return formatBattleDuration(count * 60);
+  }
+  return formatDays(count);
+}
+
+export function formatBattleDuration(minutes: number) {
+  if (minutes < 60) {
+    return currentLanguage === 'uk' ? `${minutes} хв` : `${minutes} min`;
+  }
+  if (minutes <= 1440 && minutes % 60 === 0) {
+    const hours = minutes / 60;
+    return currentLanguage === 'uk'
+      ? `${hours} год`
+      : `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  }
+  if (minutes % 1440 === 0) {
+    return formatDays(minutes / 1440);
+  }
+  return currentLanguage === 'uk' ? `${minutes} хв` : `${minutes} min`;
 }
 
 /** Short time left: "1d 4h", "5h 11m", "12m" / "1д 4год", "5год 11хв", "12хв". */

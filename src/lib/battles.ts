@@ -11,14 +11,38 @@ import { supabase } from '@/lib/supabase';
 
 /**
  * Battle lifecycle (SCRUM-34):
- * - open:   players join and submit entries; voting is not available yet
- * - active: entries are closed, everyone votes for 24 hours
- * - ended:  voting is closed, the winner is decided
- *
- * The configured duration is for entries. Voting starts at endsAt and lasts 24 hours.
+ * - open:   players submit entries and vote on other players' entries
+ * - active: entries are closed; voting continues for 24 hours
+ * - ended:  voting is closed and results are final
+
+ * The configured duration is for entries. The battle ends 24 hours after endsAt.
  */
 export type BattleStatus = 'open' | 'active' | 'ended';
 export type BattleVoteType = 'like' | 'dislike';
+
+export const BATTLE_DURATION_OPTIONS = [
+  { minutes: 10, time: '10 minutes' },
+  { minutes: 30, time: '30 minutes' },
+  { minutes: 60, time: '1 hour' },
+  { minutes: 720, time: '12 hours' },
+  { minutes: 1440, time: '24 hours' },
+  { minutes: 4320, time: '3 days' },
+] as const;
+export type BattleDurationMinutes = (typeof BATTLE_DURATION_OPTIONS)[number]['minutes'];
+
+export function getBattleDurationTime(durationMinutes: number) {
+  const option = BATTLE_DURATION_OPTIONS.find(({ minutes }) => minutes === durationMinutes);
+  if (option) {
+    return option.time;
+  }
+  if (durationMinutes % 1440 === 0) {
+    return `${durationMinutes / 1440} days`;
+  }
+  if (durationMinutes % 60 === 0) {
+    return `${durationMinutes / 60} hours`;
+  }
+  return `${durationMinutes} minutes`;
+}
 
 const BATTLE_STATUS_LABEL_KEYS: Record<BattleStatus, TranslationKey> = {
   open: 'Open',
@@ -38,15 +62,15 @@ function parseTime(value?: string) {
   return Number.isFinite(time) ? time : null;
 }
 
-/** Moment when entries close and voting starts. */
-export function getVotingStartsAt(battle: BattleTiming): number | null {
+/** Deadline for submitting entries. */
+export function getEntryDeadline(battle: BattleTiming): number | null {
   const endsAt = parseTime(battle.endsAt);
   return endsAt;
 }
 
-/** Moment when the 24-hour voting period ends. */
+/** Moment when voting closes, 24 hours after entries close. */
 export function getVotingEndsAt(battle: BattleTiming): number | null {
-  const startsAt = getVotingStartsAt(battle);
+  const startsAt = getEntryDeadline(battle);
   return startsAt === null ? null : startsAt + 24 * 60 * 60 * 1000;
 }
 
@@ -67,7 +91,7 @@ export function getBattleStatus(battle: BattleTiming, now = Date.now()): BattleS
 export function getBattleTimeLeft(battle: BattleTiming, now = Date.now()): string | null {
   const status = getBattleStatus(battle, now);
   const target =
-    status === 'open' ? getVotingStartsAt(battle) : status === 'active' ? getVotingEndsAt(battle) : null;
+    status === 'open' ? getEntryDeadline(battle) : status === 'active' ? getVotingEndsAt(battle) : null;
   if (target === null) {
     return null;
   }
@@ -134,8 +158,17 @@ export type UserBattleEntry = {
   myVote: BattleVoteType | null;
 };
 
+export type PinnedBattleEntry = Pick<
+  UserBattleEntry,
+  'id' | 'creator' | 'mediaUrl' | 'mediaType'
+> & {
+  battleId: string;
+  battleTitle: string;
+};
+
 type MineData = {
   pinnedIds: string[];
+  pinnedEntries: PinnedBattleEntry[];
   createdBattles: UserBattle[];
 };
 
@@ -283,16 +316,17 @@ async function readMineData(user: string): Promise<MineData> {
   try {
     const value = await AsyncStorage.getItem(storageKey(user));
     if (!value) {
-      return { pinnedIds: [], createdBattles: [] };
+      return { pinnedIds: [], pinnedEntries: [], createdBattles: [] };
     }
 
     const parsed = JSON.parse(value) as Partial<MineData>;
     return {
       pinnedIds: Array.isArray(parsed.pinnedIds) ? parsed.pinnedIds : [],
+      pinnedEntries: Array.isArray(parsed.pinnedEntries) ? parsed.pinnedEntries : [],
       createdBattles: Array.isArray(parsed.createdBattles) ? parsed.createdBattles : [],
     };
   } catch {
-    return { pinnedIds: [], createdBattles: [] };
+    return { pinnedIds: [], pinnedEntries: [], createdBattles: [] };
   }
 }
 
@@ -343,8 +377,14 @@ export async function renameMineData(previousUser: string, nextUser: string) {
   const previousData = await readMineData(previousUser);
   const nextData = await readMineData(nextUser);
   const previousBattleIds = new Set(previousData.createdBattles.map((battle) => battle.id));
+  const pinnedEntriesById = new Map(
+    [...nextData.pinnedEntries, ...previousData.pinnedEntries].map(
+      (entry) => [entry.id, entry] as const
+    )
+  );
   await writeMineData(nextUser, {
     pinnedIds: [...new Set([...previousData.pinnedIds, ...nextData.pinnedIds])],
+    pinnedEntries: [...pinnedEntriesById.values()],
     createdBattles: [
       ...previousData.createdBattles,
       ...nextData.createdBattles.filter((battle) => !previousBattleIds.has(battle.id)),
@@ -366,10 +406,23 @@ export async function setBattlePinned(user: string, battleId: string, pinned: bo
   await writeMineData(user, { ...data, pinnedIds: [...pinnedIds] });
 }
 
+export async function setPinnedBattleEntry(
+  user: string,
+  entry: PinnedBattleEntry,
+  pinned: boolean
+) {
+  const data = await readMineData(user);
+  const pinnedEntries = pinned
+    ? [entry, ...data.pinnedEntries.filter((item) => item.id !== entry.id)]
+    : data.pinnedEntries.filter((item) => item.id !== entry.id);
+  await writeMineData(user, { ...data, pinnedEntries });
+}
+
 export async function saveCreatedBattle(user: string, battle: UserBattle) {
   const data = await readMineData(user);
   await writeMineData(user, {
     pinnedIds: data.pinnedIds,
+    pinnedEntries: data.pinnedEntries,
     createdBattles: [battle, ...data.createdBattles.filter((item) => item.id !== battle.id)],
   });
   await writeLocalBattle(battle);
@@ -379,7 +432,7 @@ export type CreateBattleInput = {
   title: string;
   category: string;
   customCategory?: string;
-  durationDays: number;
+  durationMinutes: BattleDurationMinutes;
   artworkUri: string;
   artworkAsset?: PickedMediaAsset;
   mediaType: BattleMediaType;
@@ -393,8 +446,14 @@ export async function createBattleWithEntry(input: CreateBattleInput): Promise<U
     return null;
   }
 
-  const durationDays = Math.min(7, Math.max(1, Math.round(input.durationDays)));
-  const endsAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+  const selectedDuration = BATTLE_DURATION_OPTIONS.find(
+    ({ minutes }) => minutes === input.durationMinutes
+  );
+  if (!selectedDuration) {
+    throw new RangeError('Unsupported battle duration.');
+  }
+  const durationDays = Math.ceil(input.durationMinutes / 1440);
+  const endsAt = new Date(Date.now() + input.durationMinutes * 60_000).toISOString();
   const payload = await resolveMediaUploadPayload(input.artworkAsset ?? input.artworkUri, input.mediaType);
   const artworkPath = `${user.id}/${Date.now()}.${payload.extension}`;
   const { error: uploadError } = await supabase.storage
@@ -416,6 +475,7 @@ export async function createBattleWithEntry(input: CreateBattleInput): Promise<U
       category: input.category,
       custom_category: input.customCategory?.trim() || null,
       duration_days: durationDays,
+      duration_minutes: input.durationMinutes,
       ends_at: endsAt,
     })
     .select('id, created_at, ends_at')
@@ -445,7 +505,7 @@ export async function createBattleWithEntry(input: CreateBattleInput): Promise<U
     category: input.category,
     icon: categoryIcon(input.category),
     rules: input.customCategory?.trim() ?? '',
-    time: `${durationDays} ${durationDays === 1 ? 'day' : 'days'}`,
+    time: selectedDuration.time,
     artworkUrl: artworkUrlData.publicUrl,
     artworkMediaType: input.mediaType,
     entries: [
@@ -530,7 +590,9 @@ export async function getSharedBattles(userCacheKey: string): Promise<UserBattle
         myVote: myVotes.get(entry.id) ?? null,
       };
     });
-    const durationDays = Number(battle.duration_days);
+    const durationMinutes = Math.round(
+      (new Date(battle.ends_at).getTime() - new Date(battle.created_at).getTime()) / 60_000
+    );
     return {
       id: battle.id,
       joined: userId ? entries.some((entry) => entry.creator_id === userId) : false,
@@ -540,7 +602,7 @@ export async function getSharedBattles(userCacheKey: string): Promise<UserBattle
       category: battle.category,
       icon: categoryIcon(battle.category),
       rules: battle.custom_category ?? '',
-      time: `${durationDays} ${durationDays === 1 ? 'day' : 'days'}`,
+      time: getBattleDurationTime(durationMinutes),
       artworkUrl: mappedEntries[0]?.mediaUrl,
       artworkMediaType: mappedEntries[0]?.mediaType,
       entries: mappedEntries,
@@ -557,6 +619,7 @@ export async function getSharedBattles(userCacheKey: string): Promise<UserBattle
     const mineData = await readMineData(userCacheKey);
     await writeMineData(userCacheKey, {
       pinnedIds: mineData.pinnedIds.filter((id) => remoteIds.has(id)),
+      pinnedEntries: mineData.pinnedEntries.filter((entry) => remoteIds.has(entry.battleId)),
       createdBattles: mineData.createdBattles.filter((battle) => remoteIds.has(battle.id)),
     });
     const remainingLocalBattles = localBattles.filter((battle) => remoteIds.has(battle.id));
