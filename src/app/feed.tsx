@@ -44,6 +44,7 @@ import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme
 import { BattleMedia } from '@/components/battle-media';
 import type { PickedMediaAsset } from '@/lib/media-upload';
 import { useI18n } from '@/components/language-provider';
+import { ReportButton, ReportProvider, useReport } from '@/components/report-sheet';
 import {
   BattleClosedError,
   addBattleEntry,
@@ -269,6 +270,13 @@ export default function FeedScreen() {
     };
   }, [displayName, nickname, savedDisplayName]);
 
+  // Reload after a report or a block (SCRUM-65): reported and blocked content disappears.
+  const [contentVersion, setContentVersion] = useState(0);
+  const reloadAfterModeration = useCallback(() => {
+    setContentVersion((version) => version + 1);
+    getSharedBattles().then(setSharedBattles);
+  }, []);
+
   const handlePickAvatar = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
@@ -377,6 +385,7 @@ export default function FeedScreen() {
   };
 
   return (
+    <ReportProvider onChanged={reloadAfterModeration}>
     <View style={styles.screen}>
       <StatusBar hidden />
 
@@ -387,7 +396,7 @@ export default function FeedScreen() {
           currentUserId={currentUserId}
         />
       ) : activeTab === 'messages' ? (
-        <ChatContent displayName={displayName} userAvatar={userAvatar} />
+        <ChatContent displayName={displayName} userAvatar={userAvatar} refreshKey={contentVersion} />
       ) : activeTab === 'profile' ? (
         showSettings ? (
           <PlayerSettings
@@ -461,6 +470,7 @@ export default function FeedScreen() {
         })}
       </View>
     </View>
+    </ReportProvider>
   );
 }
 
@@ -1111,6 +1121,7 @@ function BattleEntryCard({
   const [votePending, setVotePending] = useState(false);
   const [voteError, setVoteError] = useState(false);
   const canVote = votingOpen && !entry.isMine && !entry.id.startsWith('local-');
+  const report = useReport();
 
   const setVote = async (vote: BattleVoteType) => {
     setVotePending(true);
@@ -1140,7 +1151,22 @@ function BattleEntryCard({
         source={entry.mediaUrl}
         style={styles.entryMedia}
       />
-      <Text numberOfLines={1} style={styles.entryCreator}>{entry.creator}</Text>
+      <View style={styles.entryCreatorRow}>
+        <Text numberOfLines={1} style={[styles.entryCreator, styles.entryCreatorName]}>{entry.creator}</Text>
+        {!entry.isMine && entry.creatorId ? (
+          <ReportButton
+            label={t('Report the entry by {name}', { name: entry.creator })}
+            onPress={() =>
+              report({
+                contentType: 'entry',
+                contentId: entry.id,
+                targetUserId: entry.creatorId,
+                targetName: entry.creator,
+              })
+            }
+          />
+        ) : null}
+      </View>
       {canVote ? (
         <View style={styles.voteChoices}>
           <Pressable
@@ -1222,6 +1248,7 @@ function BattleCard({
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
   const [rulesExpanded, setRulesExpanded] = useState(false);
+  const report = useReport();
 
   const stage = getBattleStatus(battle, now);
   const battleOwner =
@@ -1308,7 +1335,23 @@ function BattleCard({
             </View>
           </View>
 
-          <PinButton pinned={pinned} onPress={() => onTogglePin(battle.id, !pinned)} />
+          <View style={styles.battleHeroActions}>
+            {battle.ownerId && battle.owner !== displayName ? (
+              <ReportButton
+                onMedia
+                label={t('Report the battle {title}', { title: battle.title })}
+                onPress={() =>
+                  report({
+                    contentType: 'battle',
+                    contentId: battle.id,
+                    targetUserId: battle.ownerId,
+                    targetName: battleOwner,
+                  })
+                }
+              />
+            ) : null}
+            <PinButton pinned={pinned} onPress={() => onTogglePin(battle.id, !pinned)} />
+          </View>
         </View>
 
         <View style={styles.battleHeroBottomRow}>
@@ -1524,9 +1567,11 @@ function PeriodButton({
 function ChatContent({
   displayName,
   userAvatar,
+  refreshKey = 0,
 }: {
   displayName: string;
   userAvatar?: string | null;
+  refreshKey?: number;
 }) {
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
@@ -1674,6 +1719,35 @@ function ChatContent({
   }, [refreshMessagingData, selectedChatId, userId]);
 
   const selectedConversation = contacts.find((contact) => contact.id === selectedChatId);
+  const report = useReport();
+
+  // After a report or a block (SCRUM-65): reload, and leave a chat with a player who is now blocked.
+  const lastRefreshKey = useRef(refreshKey);
+  useEffect(() => {
+    if (lastRefreshKey.current === refreshKey) {
+      return;
+    }
+    lastRefreshKey.current = refreshKey;
+    void refreshMessagingData();
+    const openChatId = selectedChatIdRef.current;
+    if (openChatId && userId) {
+      getDirectMessages(userId, openChatId)
+        .then((nextMessages) => {
+          if (selectedChatIdRef.current === openChatId) {
+            setMessages(nextMessages);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [refreshKey, refreshMessagingData, userId]);
+
+  useEffect(() => {
+    if (selectedChatId && !loading && contacts.length > 0 && !contacts.some((c) => c.id === selectedChatId)) {
+      selectedChatIdRef.current = null;
+      setSelectedChatId(null);
+      setMessages([]);
+    }
+  }, [contacts, loading, selectedChatId]);
 
   const sendMessage = async () => {
     const text = draft.trim();
@@ -1736,7 +1810,22 @@ function ChatContent({
                 <Text style={styles.chatOnline}>{t('Direct messages')}</Text>
               </View>
             </View>
-            <UserAvatar name={displayName} uri={activeAvatar} size={36} />
+            <View style={styles.chatHeaderActions}>
+              <ReportButton
+                label={t('Report or block {name}', { name: conversationName })}
+                onPress={() =>
+                  report(
+                    {
+                      contentType: 'profile',
+                      targetUserId: selectedChatId,
+                      targetName: conversationName,
+                    },
+                    ['profile', 'avatar']
+                  )
+                }
+              />
+              <UserAvatar name={displayName} uri={activeAvatar} size={36} />
+            </View>
           </View>
 
           <ScrollView
@@ -1770,7 +1859,18 @@ function ChatContent({
                       style={{ marginRight: 8, alignSelf: 'flex-end', marginBottom: 2 }}
                     />
                   ) : null}
-                  <View
+                  <Pressable
+                    accessibilityHint={outgoing ? undefined : t('Long press to report this message')}
+                    delayLongPress={450}
+                    disabled={outgoing}
+                    onLongPress={() =>
+                      report({
+                        contentType: 'message',
+                        contentId: message.id,
+                        targetUserId: message.senderId,
+                        targetName: conversationName,
+                      })
+                    }
                     style={[
                       styles.messageBubble,
                       outgoing ? styles.outgoingMessageBubble : styles.incomingMessageBubble,
@@ -1789,7 +1889,7 @@ function ChatContent({
                       ]}>
                       {formatChatTime(message.createdAt)}
                     </Text>
-                  </View>
+                  </Pressable>
                   {outgoing ? (
                     <UserAvatar
                       name={displayName}
@@ -3320,6 +3420,11 @@ const baseStyles = StyleSheet.create({
   battleHeroEmoji: {
     fontSize: 54,
   },
+  battleHeroActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   battleHeroTopRow: {
     position: 'absolute',
     top: 12,
@@ -3551,6 +3656,16 @@ const baseStyles = StyleSheet.create({
     color: '#AAA39A',
     fontSize: 11,
     fontWeight: '500',
+  },
+  entryCreatorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  entryCreatorName: {
+    flex: 1,
+    marginTop: 0,
   },
   entryCreator: {
     marginTop: 8,
@@ -3918,6 +4033,11 @@ const baseStyles = StyleSheet.create({
     paddingHorizontal: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#F2E3D0',
+  },
+  chatHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   chatHeaderLeft: {
     flex: 1,

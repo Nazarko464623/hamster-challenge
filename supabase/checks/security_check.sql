@@ -35,7 +35,7 @@ begin
   select 'Structure', 'RLS is on for ' || t,
          case when c.relrowsecurity then 'PASS' else 'FAIL' end,
          case when c.relrowsecurity then '' else 'row level security is disabled' end
-  from unnest(array['profiles', 'messages', 'battles', 'battle_entries', 'battle_entry_votes']) as t
+  from unnest(array['profiles', 'messages', 'battles', 'battle_entries', 'battle_entry_votes', 'content_reports', 'player_blocks']) as t
   left join pg_class c on c.relname = t and c.relnamespace = 'public'::regnamespace;
 
   insert into security_check(area, check_name, result, details)
@@ -308,6 +308,45 @@ begin
       case when (select raw_user_meta_data ->> 'avatar_url' from auth.users where id = u1)
                 = url_prefix || u1::text || '/avatars/security-check.jpg'
            then 'PASS' else 'FAIL' end, ''];
+
+    -- reports and blocks (SCRUM-65)
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', u2, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', u2::text, true);
+    execute 'set local role authenticated';
+    begin
+      insert into public.player_blocks (blocked_id) values (u1);
+      results := results || array['Blocks', 'Player can block another player', 'PASS', ''];
+    exception when others then
+      results := results || array['Blocks', 'Player can block another player', 'FAIL', sqlerrm];
+    end;
+
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', u1, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', u1::text, true);
+    execute 'set local role authenticated';
+    begin
+      insert into public.messages (sender_id, recipient_id, body) values (u1, u2, 'security check');
+      results := results || array['Blocks', 'Blocked player cannot send messages', 'FAIL', 'message was sent'];
+    exception when others then
+      results := results || array['Blocks', 'Blocked player cannot send messages', 'PASS', ''];
+    end;
+
+    begin
+      insert into public.content_reports (content_type, target_user_id, reason) values ('profile', u1, 'spam');
+      results := results || array['Reports', 'Player cannot report themselves', 'FAIL', 'report was accepted'];
+    exception when others then
+      results := results || array['Reports', 'Player cannot report themselves', 'PASS', ''];
+    end;
+
+    begin
+      insert into public.content_reports (content_type, target_user_id, reason) values ('profile', u2, 'spam');
+      results := results || array['Reports', 'Player can report another player',
+        case when exists (select 1 from public.content_reports where reporter_id = u1 and target_user_id = u2)
+             then 'PASS' else 'FAIL' end, ''];
+    exception when others then
+      results := results || array['Reports', 'Player can report another player', 'FAIL', sqlerrm];
+    end;
 
     -- throw everything away
     raise exception using errcode = 'P0X01', message = 'rollback security check data';
