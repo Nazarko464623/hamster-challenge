@@ -15,7 +15,7 @@ import {
 
 import { deleteMyAccount } from '@/lib/account';
 import { renameMineData } from '@/lib/battles';
-import { getBlockedPlayers, unblockPlayer, type BlockedPlayer } from '@/lib/moderation';
+import { getBlockedPlayers, isModerator, unblockPlayer, type BlockedPlayer } from '@/lib/moderation';
 import {
   formatProfileTags,
   getPlayerPreferences,
@@ -67,6 +67,7 @@ export function PlayerSettings({
   const [deleteMessage, setDeleteMessage] = useState('');
   const [blockedPlayers, setBlockedPlayers] = useState<BlockedPlayer[]>([]);
   const [unblockingId, setUnblockingId] = useState<string | null>(null);
+  const [moderator, setModerator] = useState(false);
   const [appearanceMessage, setAppearanceMessage] = useState('');
   const preferencesRef = useRef({
     notificationsEnabled: true,
@@ -76,6 +77,11 @@ export function PlayerSettings({
 
   useEffect(() => {
     let active = true;
+    isModerator().then((value) => {
+      if (active) {
+        setModerator(value);
+      }
+    });
     getBlockedPlayers()
       .then((players) => {
         if (active) {
@@ -450,6 +456,17 @@ export function PlayerSettings({
         </View>
       </View>
 
+      {moderator ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('Moderation')}
+          onPress={() => router.push('/moderation')}
+          style={({ pressed }) => [styles.moderationButton, pressed && styles.pressed]}>
+          <Text style={styles.moderationButtonText}>🛡 {t('Moderation')}</Text>
+          <Text style={styles.preferenceDescription}>{t('Reports, activity log and bans')}</Text>
+        </Pressable>
+      ) : null}
+
       {blockedPlayers.length > 0 ? (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>{t('Blocked players')}</Text>
@@ -714,6 +731,20 @@ const baseStyles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: '#38302A',
+  },
+  moderationButton: {
+    gap: 4,
+    marginBottom: 24,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#F28C28',
+    borderRadius: 22,
+    backgroundColor: '#202020',
+  },
+  moderationButtonText: {
+    color: '#F3F0EB',
+    fontSize: 16,
+    fontWeight: '700',
   },
   blockedRow: {
     minHeight: 52,

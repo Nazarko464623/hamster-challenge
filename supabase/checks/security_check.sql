@@ -35,7 +35,7 @@ begin
   select 'Structure', 'RLS is on for ' || t,
          case when c.relrowsecurity then 'PASS' else 'FAIL' end,
          case when c.relrowsecurity then '' else 'row level security is disabled' end
-  from unnest(array['profiles', 'messages', 'battles', 'battle_entries', 'battle_entry_votes', 'content_reports', 'player_blocks']) as t
+  from unnest(array['profiles', 'messages', 'battles', 'battle_entries', 'battle_entry_votes', 'content_reports', 'player_blocks', 'moderators', 'player_sanctions', 'activity_log']) as t
   left join pg_class c on c.relname = t and c.relnamespace = 'public'::regnamespace;
 
   insert into security_check(area, check_name, result, details)
@@ -346,6 +346,25 @@ begin
              then 'PASS' else 'FAIL' end, ''];
     exception when others then
       results := results || array['Reports', 'Player can report another player', 'FAIL', sqlerrm];
+    end;
+
+    -- moderation (SCRUM-66): ordinary players cannot read the log or punish anyone
+    begin
+      perform 1 from public.get_activity();
+      results := results || array['Moderation', 'Players cannot read the activity log', 'FAIL', 'log was returned'];
+    exception when others then
+      results := results || array['Moderation', 'Players cannot read the activity log',
+        case when public.is_moderator() then 'SKIP' else 'PASS' end,
+        case when public.is_moderator() then 'first player is a moderator' else '' end];
+    end;
+
+    begin
+      perform public.punish_player(u2, 'ban_forever', 'security check');
+      results := results || array['Moderation', 'Players cannot ban others',
+        case when public.is_moderator() then 'SKIP' else 'FAIL' end,
+        case when public.is_moderator() then 'first player is a moderator' else 'ban was accepted' end];
+    exception when others then
+      results := results || array['Moderation', 'Players cannot ban others', 'PASS', ''];
     end;
 
     -- throw everything away

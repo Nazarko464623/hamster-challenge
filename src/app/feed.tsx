@@ -44,7 +44,9 @@ import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme
 import { BattleMedia } from '@/components/battle-media';
 import type { PickedMediaAsset } from '@/lib/media-upload';
 import { useI18n } from '@/components/language-provider';
+import { BanNotice, WarningNotice } from '@/components/ban-notice';
 import { ReportButton, ReportProvider, useReport } from '@/components/report-sheet';
+import { getMyStatus, type PlayerStatus } from '@/lib/moderation';
 import {
   BattleClosedError,
   addBattleEntry,
@@ -270,6 +272,23 @@ export default function FeedScreen() {
     };
   }, [displayName, nickname, savedDisplayName]);
 
+  // Bans and warnings from moderators (SCRUM-66).
+  const [playerStatus, setPlayerStatus] = useState<PlayerStatus>({ ban: null, warnings: [] });
+  useEffect(() => {
+    if (!currentUserId) {
+      return;
+    }
+    let active = true;
+    getMyStatus(currentUserId).then((status) => {
+      if (active) {
+        setPlayerStatus(status);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUserId]);
+
   // Reload after a report or a block (SCRUM-65): reported and blocked content disappears.
   const [contentVersion, setContentVersion] = useState(0);
   const reloadAfterModeration = useCallback(() => {
@@ -384,10 +403,28 @@ export default function FeedScreen() {
     setSharedBattles((current) => current.map(updateEntries));
   };
 
+  if (playerStatus.ban) {
+    return (
+      <View style={styles.screen}>
+        <StatusBar hidden />
+        <BanNotice ban={playerStatus.ban} />
+      </View>
+    );
+  }
+
   return (
     <ReportProvider onChanged={reloadAfterModeration}>
     <View style={styles.screen}>
       <StatusBar hidden />
+      <WarningNotice
+        warnings={playerStatus.warnings}
+        onSeen={(id) =>
+          setPlayerStatus((status) => ({
+            ...status,
+            warnings: status.warnings.filter((warning) => warning.id !== id),
+          }))
+        }
+      />
 
       {activeTab === 'challenges' ? (
         <LeaderboardContent
