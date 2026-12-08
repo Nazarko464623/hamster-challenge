@@ -13,6 +13,7 @@ import {
   type SwitchProps,
 } from 'react-native';
 
+import { deleteMyAccount } from '@/lib/account';
 import { renameMineData } from '@/lib/battles';
 import {
   formatProfileTags,
@@ -60,6 +61,9 @@ export function PlayerSettings({
   const [tagsMessage, setTagsMessage] = useState('');
   const [settingsMessage, setSettingsMessage] = useState('');
   const [logoutMessage, setLogoutMessage] = useState('');
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteMessage, setDeleteMessage] = useState('');
   const [appearanceMessage, setAppearanceMessage] = useState('');
   const preferencesRef = useRef({
     notificationsEnabled: true,
@@ -218,6 +222,20 @@ export function PlayerSettings({
       setTagsMessage(t('Could not save your profile tags. Please try again.'));
     } finally {
       setSavingTags(false);
+    }
+  };
+
+  const deleteAccount = async () => {
+    setDeletingAccount(true);
+    setDeleteMessage('');
+    try {
+      await deleteMyAccount();
+      router.replace('/');
+    } catch (error) {
+      console.error('Failed to delete account:', error);
+      setDeleteMessage(t('Could not delete the account. Check your connection and try again.'));
+    } finally {
+      setDeletingAccount(false);
     }
   };
 
@@ -416,6 +434,47 @@ export function PlayerSettings({
         <Text style={styles.logoutText}>{signingOut ? t('Logging out…') : t('Log out')}</Text>
       </Pressable>
       {logoutMessage ? <Text style={styles.logoutMessage}>{logoutMessage}</Text> : null}
+
+      <View style={styles.deleteSection}>
+        {confirmingDelete ? (
+          <View style={styles.deleteCard}>
+            <Text style={styles.deleteTitle}>{t('Delete your account?')}</Text>
+            <Text style={styles.deleteText}>
+              {t('Your profile, battles, entries, votes, messages and photos will be deleted forever. This cannot be undone.')}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Yes, delete forever')}
+              disabled={deletingAccount}
+              onPress={deleteAccount}
+              style={({ pressed }) => [styles.deleteConfirmButton, (pressed || deletingAccount) && styles.pressed]}>
+              <Text style={styles.deleteConfirmText}>
+                {deletingAccount ? t('Deleting…') : t('Yes, delete forever')}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={deletingAccount}
+              onPress={() => {
+                setConfirmingDelete(false);
+                setDeleteMessage('');
+              }}
+              style={({ pressed }) => [styles.deleteCancelButton, pressed && styles.pressed]}>
+              <Text style={styles.deleteCancelText}>{t('Cancel')}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('Delete account')}
+            onPress={() => setConfirmingDelete(true)}
+            hitSlop={6}
+            style={({ pressed }) => [styles.deleteLink, pressed && styles.pressed]}>
+            <Text style={styles.deleteLinkText}>{t('Delete account')}</Text>
+          </Pressable>
+        )}
+        {deleteMessage ? <Text style={styles.logoutMessage}>{deleteMessage}</Text> : null}
+      </View>
     </ScrollView>
   );
 }
@@ -621,6 +680,58 @@ const baseStyles = StyleSheet.create({
     color: '#B84235',
     fontSize: 15,
     fontWeight: '700',
+  },
+  deleteSection: {
+    marginTop: 28,
+  },
+  deleteLink: {
+    alignSelf: 'center',
+    paddingVertical: 8,
+  },
+  deleteLinkText: {
+    color: '#B84235',
+    fontSize: 14,
+    textDecorationLine: 'underline',
+  },
+  deleteCard: {
+    gap: 10,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#63322D',
+    borderRadius: 22,
+    backgroundColor: '#2C1E1D',
+  },
+  deleteTitle: {
+    color: '#F3F0EB',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  deleteText: {
+    color: '#D2CCC4',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  deleteConfirmButton: {
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 14,
+    backgroundColor: '#B84235',
+  },
+  deleteConfirmText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  deleteCancelButton: {
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteCancelText: {
+    color: '#AAA39A',
+    fontSize: 14,
+    fontWeight: '600',
   },
   logoutMessage: {
     marginTop: 9,

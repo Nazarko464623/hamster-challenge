@@ -126,7 +126,7 @@ export const PRIVACY_POLICY: LegalDocument = {
     {
       title: '5. Your rights',
       paragraphs: [
-        'You can ask to see the data we have about you, to correct it, or to delete your account and all its data.',
+        'You can ask to see the data we have about you or to correct it. You can delete your account and all its data yourself in Settings → Delete account.',
         'You can change your nickname at any time in Settings.',
         `To use these rights, contact the team: ${PROJECT_URL}`,
       ],
@@ -255,7 +255,7 @@ export const PRIVACY_POLICY_UK: LegalDocument = {
     {
       title: '5. Ваші права',
       paragraphs: [
-        'Ви можете попросити показати дані, які ми маємо про вас, виправити їх або видалити ваш акаунт разом з усіма даними.',
+        'Ви можете попросити показати дані, які ми маємо про вас, або виправити їх. Видалити акаунт разом з усіма даними можна самостійно: Налаштування → Видалити акаунт.',
         'Нікнейм можна змінити будь-коли в Налаштуваннях.',
         `Щоб скористатися цими правами, зверніться до команди: ${PROJECT_URL}`,
       ],
