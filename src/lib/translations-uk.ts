@@ -120,8 +120,7 @@ export const uk = {
   'No live battles': 'Активних батлів немає',
   'Create a battle or check back later.': 'Створіть батл або загляньте пізніше.',
   'No completed battles': 'Завершених батлів немає',
-  'Final results will appear here after voting closes.':
-    'Результати з’являться тут після закінчення голосування.',
+  'No ended battles with a winner yet.': 'Поки немає завершених батлів із визначеним переможцем.',
   'Your Mine is empty': 'У «Моїх» поки порожньо',
   'Pin battles you want to find quickly, or create your own.':
     'Закріпіть батли, які хочете швидко знаходити, або створіть свій.',
@@ -133,7 +132,6 @@ export const uk = {
   'Photo or video from gallery': 'Фото чи відео з галереї',
   'Players’ entries': 'Роботи гравців',
   'Voting starts when entries close': 'Голосування почнеться після закриття подачі',
-  'Showing {count} recent entries': 'Показано {count} останні роботи',
   'Like the entry by {name}': 'Лайк роботі {name}',
   'Dislike the entry by {name}': 'Дизлайк роботі {name}',
   'Couldn’t save vote': 'Не вдалося зберегти голос',

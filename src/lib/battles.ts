@@ -471,7 +471,7 @@ export async function createBattleWithEntry(input: CreateBattleInput): Promise<U
   };
 }
 
-export async function getSharedBattles(): Promise<UserBattle[]> {
+export async function getSharedBattles(userCacheKey: string): Promise<UserBattle[]> {
   const localBattles = await readLocalBattles();
   const { data: sessionData } = await supabase.auth.getSession();
   const userId = sessionData.session?.user.id;
@@ -553,7 +553,22 @@ export async function getSharedBattles(): Promise<UserBattle[]> {
     };
   });
   const remoteIds = new Set(remoteBattles.map((battle) => battle.id));
-  return [...remoteBattles, ...localBattles.filter((battle) => !remoteIds.has(battle.id))];
+  try {
+    const mineData = await readMineData(userCacheKey);
+    await writeMineData(userCacheKey, {
+      pinnedIds: mineData.pinnedIds.filter((id) => remoteIds.has(id)),
+      createdBattles: mineData.createdBattles.filter((battle) => remoteIds.has(battle.id)),
+    });
+    const remainingLocalBattles = localBattles.filter((battle) => remoteIds.has(battle.id));
+    if (remainingLocalBattles.length === 0) {
+      await AsyncStorage.removeItem(localBattlesKey);
+    } else {
+      await AsyncStorage.setItem(localBattlesKey, JSON.stringify(remainingLocalBattles));
+    }
+  } catch (error) {
+    console.error('Failed to remove stale local battles:', error);
+  }
+  return remoteBattles;
 }
 
 export async function setBattleEntryVote(entryId: string, vote: BattleVoteType | null) {

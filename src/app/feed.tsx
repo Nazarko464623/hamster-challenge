@@ -145,6 +145,25 @@ export default function FeedScreen() {
     savedDisplayName ??
     (typeof nickname === 'string' && nickname.trim() ? nickname.trim() : 'Player');
 
+  const loadBattles = useCallback(async () => {
+    const battles = await getSharedBattles(displayName);
+    const mineData = await getMineData(displayName);
+    const availableIds = new Set(battles.map((battle) => battle.id));
+    return {
+      battles,
+      pinnedIds: mineData.pinnedIds.filter((id) => availableIds.has(id)),
+      createdBattles: mineData.createdBattles.filter((battle) => availableIds.has(battle.id)),
+    };
+  }, [displayName]);
+  const applyBattleSnapshot = useCallback(
+    (snapshot: Awaited<ReturnType<typeof loadBattles>>) => {
+      setSharedBattles(snapshot.battles);
+      setPinnedBattleIds(snapshot.pinnedIds);
+      setCreatedBattles(snapshot.createdBattles);
+    },
+    []
+  );
+
   useEffect(() => {
     let active = true;
     const startAvatarVersion = avatarMutationVersionRef.current;
@@ -256,21 +275,19 @@ export default function FeedScreen() {
 
     void loadUserState();
 
-    getMineData(displayName).then((data) => {
-      if (active) {
-        setPinnedBattleIds(data.pinnedIds);
-        setCreatedBattles(data.createdBattles);
-      }
-    });
-    getSharedBattles().then((battles) => {
-      if (active) {
-        setSharedBattles(battles);
-      }
-    });
+    void loadBattles()
+      .then((snapshot) => {
+        if (active) {
+          applyBattleSnapshot(snapshot);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('Failed to load battles:', error);
+      });
     return () => {
       active = false;
     };
-  }, [displayName, nickname, savedDisplayName]);
+  }, [applyBattleSnapshot, displayName, loadBattles, nickname, savedDisplayName]);
 
   // Bans and warnings from moderators (SCRUM-66).
   const [playerStatus, setPlayerStatus] = useState<PlayerStatus>({ ban: null, warnings: [] });
@@ -293,8 +310,12 @@ export default function FeedScreen() {
   const [contentVersion, setContentVersion] = useState(0);
   const reloadAfterModeration = useCallback(() => {
     setContentVersion((version) => version + 1);
-    getSharedBattles().then(setSharedBattles);
-  }, []);
+    void loadBattles()
+      .then(applyBattleSnapshot)
+      .catch((error: unknown) => {
+        console.error('Failed to refresh battles:', error);
+      });
+  }, [applyBattleSnapshot, loadBattles]);
 
   const handlePickAvatar = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -828,6 +849,9 @@ function HomeContent({
   const createdAndSharedBattles = dedupeBattles([...createdBattles, ...sharedBattles]);
   const userLiveBattles = createdAndSharedBattles.filter((battle) => isBattleLive(battle, now));
   const userEndedBattles = createdAndSharedBattles.filter((battle) => !isBattleLive(battle, now));
+  const endedBattlesWithWinner = userEndedBattles.filter(
+    (battle) => getBattleWinners(battle.entries ?? []).length > 0
+  );
   const allLiveBattles = userLiveBattles;
   const visibleLiveBattles =
     selectedCategory === 'All'
@@ -837,7 +861,13 @@ function HomeContent({
     (battle) => pinnedBattleIds.includes(battle.id)
   );
   const mineEndedBattles = userEndedBattles.filter((battle) => pinnedBattleIds.includes(battle.id));
-  const mineBattlesCount = mineLiveBattles.length + mineEndedBattles.length + createdBattles.length;
+  const mineBattles = dedupeBattles([...mineLiveBattles, ...mineEndedBattles, ...createdBattles]);
+  const visibleBattles =
+    status === 'live'
+      ? visibleLiveBattles
+      : status === 'ended'
+        ? endedBattlesWithWinner
+        : mineBattles;
 
   const chooseParticipationArtwork = async (source: 'camera' | 'gallery') => {
     if (!participationBattle) {
@@ -958,90 +988,26 @@ function HomeContent({
         </ScrollView>
       )}
 
-      {status === 'live' && visibleLiveBattles.map((battle) => (
-        <BattleCard
-          key={battle.id}
-          battle={battle}
-          now={now}
-          pinned={pinnedBattleIds.includes(battle.id)}
-          displayName={displayName}
-          userAvatar={userAvatar}
-          onTogglePin={onTogglePin}
-          onPressJoin={(selectedBattle) => {
-            setParticipationError(null);
-            setParticipationBattle(selectedBattle);
-          }}
-          onSetEntryVote={onSetEntryVote}
-        />
-      ))}
-      {status === 'live' && visibleLiveBattles.length === 0 && (
+      {status === 'live' && visibleBattles.length === 0 && (
         <View style={styles.emptyMineCard}>
           <Text style={styles.emptyMineTitle}>{t('No live battles')}</Text>
           <Text style={styles.emptyMineText}>{t('Create a battle or check back later.')}</Text>
         </View>
       )}
-      {status === 'ended' && userEndedBattles.length === 0 && (
+      {status === 'ended' && visibleBattles.length === 0 && (
         <View style={styles.emptyMineCard}>
           <Text style={styles.emptyMineTitle}>{t('No completed battles')}</Text>
-          <Text style={styles.emptyMineText}>{t('Final results will appear here after voting closes.')}</Text>
+          <Text style={styles.emptyMineText}>{t('No ended battles with a winner yet.')}</Text>
         </View>
       )}
-      {status === 'ended' && userEndedBattles.map((battle) => (
-        <BattleCard
-          key={battle.id}
-          battle={battle}
-          now={now}
-          pinned={pinnedBattleIds.includes(battle.id)}
-          displayName={displayName}
-          userAvatar={userAvatar}
-          onTogglePin={onTogglePin}
-          onPressJoin={(selectedBattle) => {
-            setParticipationError(null);
-            setParticipationBattle(selectedBattle);
-          }}
-          onSetEntryVote={onSetEntryVote}
-        />
-      ))}
-      {status === 'mine' && mineBattlesCount === 0 && (
+      {status === 'mine' && visibleBattles.length === 0 && (
         <View style={styles.emptyMineCard}>
           <Text style={styles.emptyMineIcon}>📌</Text>
           <Text style={styles.emptyMineTitle}>{t('Your Mine is empty')}</Text>
           <Text style={styles.emptyMineText}>{t('Pin battles you want to find quickly, or create your own.')}</Text>
         </View>
       )}
-      {status === 'mine' && mineLiveBattles.map((battle) => (
-        <BattleCard
-          key={battle.id}
-          battle={battle}
-          now={now}
-          pinned
-          displayName={displayName}
-          userAvatar={userAvatar}
-          onTogglePin={onTogglePin}
-          onPressJoin={(selectedBattle) => {
-            setParticipationError(null);
-            setParticipationBattle(selectedBattle);
-          }}
-          onSetEntryVote={onSetEntryVote}
-        />
-      ))}
-      {status === 'mine' && mineEndedBattles.map((battle) => (
-        <BattleCard
-          key={battle.id}
-          battle={battle}
-          now={now}
-          pinned
-          displayName={displayName}
-          userAvatar={userAvatar}
-          onTogglePin={onTogglePin}
-          onPressJoin={(selectedBattle) => {
-            setParticipationError(null);
-            setParticipationBattle(selectedBattle);
-          }}
-          onSetEntryVote={onSetEntryVote}
-        />
-      ))}
-      {status === 'mine' && createdBattles.map((battle) => (
+      {visibleBattles.map((battle) => (
         <BattleCard
           key={battle.id}
           battle={battle}
@@ -1117,7 +1083,6 @@ function BattleEntries({
   onSetVote: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
 }) {
   const styles = useThemedStyles(baseStyles);
-  const visibleEntries = entries.slice(0, 4);
 
   return (
     <View style={styles.entriesSection}>
@@ -1129,7 +1094,7 @@ function BattleEntries({
         horizontal
         contentContainerStyle={styles.entriesList}
         showsHorizontalScrollIndicator={false}>
-        {visibleEntries.map((entry) => (
+        {entries.map((entry) => (
           <BattleEntryCard
             key={entry.id}
             entry={entry}
@@ -1138,9 +1103,6 @@ function BattleEntries({
           />
         ))}
       </ScrollView>
-      {entries.length > visibleEntries.length && (
-        <Text style={styles.moreEntriesText}>{t('Showing {count} recent entries', { count: visibleEntries.length })}</Text>
-      )}
     </View>
   );
 }
@@ -3752,11 +3714,6 @@ const baseStyles = StyleSheet.create({
   voteError: {
     marginTop: 4,
     color: '#FF9B86',
-    fontSize: 11,
-  },
-  moreEntriesText: {
-    marginTop: 6,
-    color: '#AAA39A',
     fontSize: 11,
   },
   joinButton: {

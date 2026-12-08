@@ -31,7 +31,7 @@ export function BattleMedia({
       ) : (
         <Image
           accessibilityLabel="Battle entry"
-          contentFit="cover"
+          contentFit="contain"
           onError={() => setFailed(true)}
           source={{ uri: source }}
           style={styles.media}
