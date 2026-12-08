@@ -134,6 +134,25 @@ export const uk = {
   'Players’ entries': 'Роботи гравців',
   'Voting starts when entries close': 'Голосування почнеться після закриття подачі',
   'Showing {count} recent entries': 'Показано {count} останні роботи',
+  'Votes left:': 'Залишилось голосів:',
+  'You can only give 1 like per battle. Remove your like on {name} first.':
+    'У цьому батлі можна поставити лише 1 лайк. Спочатку зніміть його з роботи {name}.',
+  'You can only give 1 dislike per battle. Remove your dislike on {name} first.':
+    'У цьому батлі можна поставити лише 1 дизлайк. Спочатку зніміть його з роботи {name}.',
+  'You can only give 1 like per battle.': 'У цьому батлі можна поставити лише 1 лайк.',
+  'You can only give 1 dislike per battle.': 'У цьому батлі можна поставити лише 1 дизлайк.',
+  'End entries & start voting': 'Завершити збір і почати голосування',
+  'Close entries now and open 24h voting? Players won’t be able to join anymore.':
+    'Закрити подачу робіт і почати 24-годинне голосування? Нові учасники більше не зможуть приєднатися.',
+  Cancel: 'Скасувати',
+  'Start voting': 'Почати голосування',
+  'Starting voting…': 'Запускаємо голосування…',
+  'Only the battle creator can close entries early.':
+    'Лише творець батлу може достроково завершити подачу робіт.',
+  'Database update needed to close entries early. Run the latest Supabase migration.':
+    'Потрібне оновлення бази даних для дострокового запуску голосування. Запустіть нову міграцію в Supabase.',
+  'Could not start voting early. Check your connection and try again.':
+    'Не вдалося достроково почати голосування. Перевірте з’єднання і спробуйте ще раз.',
   'Like the entry by {name}': 'Лайк роботі {name}',
   'Dislike the entry by {name}': 'Дизлайк роботі {name}',
   'Couldn’t save vote': 'Не вдалося зберегти голос',

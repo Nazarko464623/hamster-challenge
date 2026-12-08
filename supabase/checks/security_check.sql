@@ -46,14 +46,20 @@ begin
     ('battle_status()', to_regprocedure('public.battle_status(timestamptz,timestamptz,timestamptz)') is not null),
     ('battles_with_status', to_regclass('public.battles_with_status') is not null),
     ('enforce_rate_limit()', exists (select 1 from pg_proc where proname = 'enforce_rate_limit')),
-    ('is_safe_storage_path()', exists (select 1 from pg_proc where proname = 'is_safe_storage_path'))
+    ('is_safe_storage_path()', exists (select 1 from pg_proc where proname = 'is_safe_storage_path')),
+    ('close_battle_entries()', exists (select 1 from pg_proc where proname = 'close_battle_entries'))
   ) as v(o, ok);
 
   insert into security_check(area, check_name, result, details)
   select 'Structure', 'Trigger exists: ' || tg,
          case when exists (select 1 from pg_trigger where tgname = tg and not tgisinternal) then 'PASS' else 'FAIL' end,
          ''
-  from unnest(array['prepare_new_battle', 'check_new_battle_entry', 'check_new_message']) as tg;
+  from unnest(array[
+    'prepare_new_battle',
+    'check_new_battle_entry',
+    'check_new_message',
+    'enforce_battle_vote_limit'
+  ]) as tg;
 
   insert into security_check(area, check_name, result, details)
   values ('Structure', 'Votes only in Voting stage (policy)',
@@ -213,6 +219,31 @@ begin
         results := results || array['Votes', 'No voting while entries are open', 'FAIL', 'vote accepted'];
       exception when others then
         results := results || array['Votes', 'No voting while entries are open', 'PASS', ''];
+      end;
+
+      -- 7b. non-owner cannot close entries early
+      execute 'reset role';
+      perform set_config('request.jwt.claims', json_build_object('sub', u2, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', u2::text, true);
+      execute 'set local role authenticated';
+
+      begin
+        perform public.close_battle_entries(battle_id);
+        results := results || array['Battles', 'Non-owner cannot close entries early', 'FAIL', 'close succeeded'];
+      exception when others then
+        results := results || array['Battles', 'Non-owner cannot close entries early', 'PASS', ''];
+      end;
+
+      execute 'reset role';
+      perform set_config('request.jwt.claims', json_build_object('sub', u1, 'role', 'authenticated')::text, true);
+      perform set_config('request.jwt.claim.sub', u1::text, true);
+      execute 'set local role authenticated';
+
+      begin
+        perform public.close_battle_entries(battle_id);
+        results := results || array['Battles', 'Owner can close entries early to start voting', 'PASS', ''];
+      exception when others then
+        results := results || array['Battles', 'Owner can close entries early to start voting', 'FAIL', sqlerrm];
       end;
 
       -- move the test battle into the Voting stage

@@ -34,6 +34,7 @@ const lightTextOnAccent = new Set([
   'joinButtonText',
   'voteSelectedText',
   'battleAuthorWinnerText',
+  'closeConfirmButtonText',
   'sendButtonText',
   'outgoingMessageText',
   'signUpText',

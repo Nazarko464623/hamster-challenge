@@ -23,12 +23,14 @@ import {
   View,
   type ImageStyle,
   type StyleProp,
+  type TextStyle,
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { PlayerSettings } from '@/components/player-settings';
+import { APP_ICONS, BattleCategoryIcon } from '@/components/app-icons';
 import {
   clearPlayerAvatar,
   getPlayerAvatar,
@@ -46,7 +48,9 @@ import type { PickedMediaAsset } from '@/lib/media-upload';
 import { useI18n } from '@/components/language-provider';
 import {
   BattleClosedError,
+  BattleVoteLimitError,
   addBattleEntry,
+  closeBattleEntriesEarly,
   describeBattleStatus,
   getBattleStatus,
   getBattleStatusLabel,
@@ -355,8 +359,27 @@ export default function FeedScreen() {
     return entry;
   };
 
+  const handleCloseEntriesEarly = async (battleId: string) => {
+    const endsAt = await closeBattleEntriesEarly(battleId, displayName);
+    const applyClosed = (battle: UserBattle): UserBattle =>
+      battle.id === battleId ? { ...battle, endsAt, status: 'active' } : battle;
+    setCreatedBattles((current) => current.map(applyClosed));
+    setSharedBattles((current) => current.map(applyClosed));
+    return endsAt;
+  };
+
   const handleSetEntryVote = async (entry: UserBattleEntry, vote: BattleVoteType) => {
     const nextVote = entry.myVote === vote ? null : vote;
+    const targetBattle = [...createdBattles, ...sharedBattles].find((battle) =>
+      battle.entries?.some((item) => item.id === entry.id)
+    );
+    if (
+      nextVote &&
+      targetBattle?.entries?.some((item) => item.id !== entry.id && item.myVote === nextVote)
+    ) {
+      throw new BattleVoteLimitError(nextVote);
+    }
+
     await setBattleEntryVote(entry.id, nextVote);
     const updateEntries = (battle: UserBattle): UserBattle => ({
       ...battle,
@@ -417,6 +440,7 @@ export default function FeedScreen() {
           createdBattles={createdBattles}
           sharedBattles={sharedBattles}
           onJoinBattle={handleJoinBattle}
+          onCloseEntries={handleCloseEntriesEarly}
           onSetEntryVote={handleSetEntryVote}
           onTogglePin={async (battleId, pinned) => {
             setPinnedBattleIds((current) =>
@@ -425,6 +449,7 @@ export default function FeedScreen() {
             await setBattlePinned(displayName, battleId, pinned);
           }}
           displayName={displayName}
+          currentUserId={currentUserId}
           userAvatar={userAvatar}
         />
       )}
@@ -725,8 +750,13 @@ function LeaderboardContent({
 
       <Text style={styles.listHeading}>{t('Active players')}</Text>
       <View style={styles.rankingList}>
-        {otherPlayers.map((player) => (
-          <View key={player.id} style={styles.rankingRow}>
+        {otherPlayers.map((player, index) => (
+          <View
+            key={player.id}
+            style={[
+              styles.rankingRow,
+              index === otherPlayers.length - 1 && styles.rankingRowLast,
+            ]}>
             <Text style={styles.rankingPlace}>{player.rank}</Text>
             <View style={styles.rankingAvatar}>
               <Text style={styles.rankingInitial}>{player.nickname.slice(0, 1)}</Text>
@@ -749,8 +779,10 @@ function HomeContent({
   sharedBattles,
   onTogglePin,
   onJoinBattle,
+  onCloseEntries,
   onSetEntryVote,
   displayName,
+  currentUserId,
   userAvatar,
 }: {
   topInset: number;
@@ -765,11 +797,14 @@ function HomeContent({
     artwork: string | PickedMediaAsset,
     mediaType: 'image' | 'video'
   ) => Promise<UserBattleEntry>;
+  onCloseEntries: (battleId: string) => Promise<string>;
   onSetEntryVote: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
   displayName: string;
+  currentUserId?: string | null;
   userAvatar?: string | null;
 }) {
   const styles = useThemedStyles(baseStyles);
+  const { mode } = useAppTheme();
   const [selectedCategory, setSelectedCategory] = useState<BattleCategory>('All');
   const [now, setNow] = useState(() => Date.now());
   const [participationBattle, setParticipationBattle] = useState<UserBattle | null>(null);
@@ -841,6 +876,12 @@ function HomeContent({
     }
   };
 
+  const handleCloseEntries = async (battleId: string) => {
+    const endsAt = await onCloseEntries(battleId);
+    const closedMs = new Date(endsAt).getTime();
+    setNow(Number.isFinite(closedMs) ? Math.max(Date.now(), closedMs + 50) : Date.now());
+  };
+
   return (
     <>
       <ScrollView
@@ -895,9 +936,19 @@ function HomeContent({
                 accessibilityState={{ selected }}
                 onPress={() => setSelectedCategory(category)}
                 style={[styles.battleCategoryFilter, selected && styles.selectedBattleCategoryFilter]}>
-                {category === 'Sports' && <Text style={styles.battleCategoryFilterEmoji}>🏀</Text>}
-                {category === 'Art' && <Text style={styles.battleCategoryFilterEmoji}>🎨</Text>}
-                {category === 'Photo' && <Text style={styles.battleCategoryFilterEmoji}>📷</Text>}
+                {category !== 'All' && (
+                  <BattleCategoryIcon
+                    category={category}
+                    size={13}
+                    color={
+                      selected
+                        ? mode === 'light'
+                          ? '#FFFFFF'
+                          : '#171717'
+                        : themeColor('#AAA39A', mode, 'tintColor')
+                    }
+                  />
+                )}
                 <Text
                   style={[
                     styles.battleCategoryFilterText,
@@ -918,12 +969,14 @@ function HomeContent({
           now={now}
           pinned={pinnedBattleIds.includes(battle.id)}
           displayName={displayName}
+          currentUserId={currentUserId}
           userAvatar={userAvatar}
           onTogglePin={onTogglePin}
           onPressJoin={(selectedBattle) => {
             setParticipationError(null);
             setParticipationBattle(selectedBattle);
           }}
+          onCloseEntries={handleCloseEntries}
           onSetEntryVote={onSetEntryVote}
         />
       ))}
@@ -946,18 +999,19 @@ function HomeContent({
           now={now}
           pinned={pinnedBattleIds.includes(battle.id)}
           displayName={displayName}
+          currentUserId={currentUserId}
           userAvatar={userAvatar}
           onTogglePin={onTogglePin}
           onPressJoin={(selectedBattle) => {
             setParticipationError(null);
             setParticipationBattle(selectedBattle);
           }}
+          onCloseEntries={handleCloseEntries}
           onSetEntryVote={onSetEntryVote}
         />
       ))}
       {status === 'mine' && mineBattlesCount === 0 && (
         <View style={styles.emptyMineCard}>
-          <Text style={styles.emptyMineIcon}>📌</Text>
           <Text style={styles.emptyMineTitle}>{t('Your Mine is empty')}</Text>
           <Text style={styles.emptyMineText}>{t('Pin battles you want to find quickly, or create your own.')}</Text>
         </View>
@@ -969,12 +1023,14 @@ function HomeContent({
           now={now}
           pinned
           displayName={displayName}
+          currentUserId={currentUserId}
           userAvatar={userAvatar}
           onTogglePin={onTogglePin}
           onPressJoin={(selectedBattle) => {
             setParticipationError(null);
             setParticipationBattle(selectedBattle);
           }}
+          onCloseEntries={handleCloseEntries}
           onSetEntryVote={onSetEntryVote}
         />
       ))}
@@ -985,12 +1041,14 @@ function HomeContent({
           now={now}
           pinned
           displayName={displayName}
+          currentUserId={currentUserId}
           userAvatar={userAvatar}
           onTogglePin={onTogglePin}
           onPressJoin={(selectedBattle) => {
             setParticipationError(null);
             setParticipationBattle(selectedBattle);
           }}
+          onCloseEntries={handleCloseEntries}
           onSetEntryVote={onSetEntryVote}
         />
       ))}
@@ -1001,12 +1059,14 @@ function HomeContent({
           now={now}
           pinned={pinnedBattleIds.includes(battle.id)}
           displayName={displayName}
+          currentUserId={currentUserId}
           userAvatar={userAvatar}
           onTogglePin={onTogglePin}
           onPressJoin={(selectedBattle) => {
             setParticipationError(null);
             setParticipationBattle(selectedBattle);
           }}
+          onCloseEntries={handleCloseEntries}
           onSetEntryVote={onSetEntryVote}
         />
       ))}
@@ -1042,7 +1102,11 @@ function HomeContent({
               accessibilityLabel={t('Take a photo')}
               onPress={() => chooseParticipationArtwork('camera')}
               style={({ pressed }) => [styles.participationAction, pressed && { opacity: 0.75 }]}>
-              <Text style={styles.participationActionIcon}>⌾</Text>
+              <SymbolView
+                name={APP_ICONS.camera}
+                size={21}
+                tintColor={themeColor('#F28C28', mode, 'tintColor')}
+              />
               <Text style={styles.participationActionText}>{t('Camera')}</Text>
             </Pressable>
             <Pressable
@@ -1050,13 +1114,47 @@ function HomeContent({
               accessibilityLabel={t('Choose from gallery')}
               onPress={() => chooseParticipationArtwork('gallery')}
               style={({ pressed }) => [styles.participationAction, pressed && { opacity: 0.75 }]}>
-              <Text style={styles.participationActionIcon}>▧</Text>
+              <SymbolView
+                name={APP_ICONS.gallery}
+                size={21}
+                tintColor={themeColor('#F28C28', mode, 'tintColor')}
+              />
               <Text style={styles.participationActionText}>{t('Photo or video from gallery')}</Text>
             </Pressable>
           </View>
         </View>
       </Modal>
     </>
+  );
+}
+
+function EntryVoteStats({
+  likes,
+  dislikes,
+  color,
+  textStyle,
+  suffix,
+}: {
+  likes: number;
+  dislikes: number;
+  color: string;
+  textStyle: StyleProp<TextStyle>;
+  suffix?: string;
+}) {
+  const styles = useThemedStyles(baseStyles);
+  return (
+    <View style={styles.voteStatsRow}>
+      <View style={styles.voteStatInline}>
+        <SymbolView name={APP_ICONS.like} size={12} tintColor={color} />
+        <Text style={textStyle}>{likes}</Text>
+      </View>
+      <Text style={textStyle}>·</Text>
+      <View style={styles.voteStatInline}>
+        <SymbolView name={APP_ICONS.dislike} size={12} tintColor={color} />
+        <Text style={textStyle}>{dislikes}</Text>
+      </View>
+      {suffix ? <Text style={textStyle}>{suffix}</Text> : null}
+    </View>
   );
 }
 
@@ -1070,13 +1168,65 @@ function BattleEntries({
   onSetVote: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
 }) {
   const styles = useThemedStyles(baseStyles);
+  const { mode } = useAppTheme();
+  const [voteLimitNotice, setVoteLimitNotice] = useState<string | null>(null);
   const visibleEntries = entries.slice(0, 4);
+  const hasVotableEntries =
+    votingOpen && entries.some((item) => !item.isMine && !item.id.startsWith('local-'));
+  const likedEntry = entries.find((item) => item.myVote === 'like') ?? null;
+  const dislikedEntry = entries.find((item) => item.myVote === 'dislike') ?? null;
+  const likesLeft = likedEntry ? 0 : 1;
+  const dislikesLeft = dislikedEntry ? 0 : 1;
+
+  const handleVote = async (entry: UserBattleEntry, vote: BattleVoteType) => {
+    setVoteLimitNotice(null);
+    await onSetVote(entry, vote);
+  };
+
+  const handleBlockedVote = (vote: BattleVoteType) => {
+    if (vote === 'like' && likedEntry) {
+      setVoteLimitNotice(
+        t('You can only give 1 like per battle. Remove your like on {name} first.', {
+          name: likedEntry.creator,
+        })
+      );
+      return;
+    }
+    if (vote === 'dislike' && dislikedEntry) {
+      setVoteLimitNotice(
+        t('You can only give 1 dislike per battle. Remove your dislike on {name} first.', {
+          name: dislikedEntry.creator,
+        })
+      );
+    }
+  };
+
+  const quotaColor = themeColor('#F5A047', mode, 'tintColor');
 
   return (
     <View style={styles.entriesSection}>
       <Text style={styles.entriesHeading}>{t('Players’ entries')} · {entries.length}</Text>
+      {hasVotableEntries && (
+        <View style={styles.voteQuotaRow}>
+          <Text style={styles.voteQuotaText}>{t('Votes left:')}</Text>
+          <View style={styles.voteStatInline}>
+            <SymbolView name={APP_ICONS.like} size={12} tintColor={quotaColor} />
+            <Text style={styles.voteQuotaText}>{likesLeft}/1</Text>
+          </View>
+          <Text style={styles.voteQuotaText}>·</Text>
+          <View style={styles.voteStatInline}>
+            <SymbolView name={APP_ICONS.dislike} size={12} tintColor={quotaColor} />
+            <Text style={styles.voteQuotaText}>{dislikesLeft}/1</Text>
+          </View>
+        </View>
+      )}
       {!votingOpen && (
         <Text style={styles.votingClosedText}>{t('Voting starts when entries close')}</Text>
+      )}
+      {voteLimitNotice && (
+        <Text accessibilityRole="alert" style={styles.voteLimitNotice}>
+          {voteLimitNotice}
+        </Text>
       )}
       <ScrollView
         horizontal
@@ -1087,7 +1237,10 @@ function BattleEntries({
             key={entry.id}
             entry={entry}
             votingOpen={votingOpen}
-            onSetVote={onSetVote}
+            likeBlocked={Boolean(likedEntry && likedEntry.id !== entry.id)}
+            dislikeBlocked={Boolean(dislikedEntry && dislikedEntry.id !== entry.id)}
+            onBlockedVote={handleBlockedVote}
+            onSetVote={handleVote}
           />
         ))}
       </ScrollView>
@@ -1101,25 +1254,48 @@ function BattleEntries({
 function BattleEntryCard({
   entry,
   votingOpen,
+  likeBlocked,
+  dislikeBlocked,
+  onBlockedVote,
   onSetVote,
 }: {
   entry: UserBattleEntry;
   votingOpen: boolean;
+  likeBlocked: boolean;
+  dislikeBlocked: boolean;
+  onBlockedVote: (vote: BattleVoteType) => void;
   onSetVote: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
 }) {
   const styles = useThemedStyles(baseStyles);
+  const { mode } = useAppTheme();
   const [votePending, setVotePending] = useState(false);
-  const [voteError, setVoteError] = useState(false);
+  const [voteErrorMessage, setVoteErrorMessage] = useState<string | null>(null);
   const canVote = votingOpen && !entry.isMine && !entry.id.startsWith('local-');
 
   const setVote = async (vote: BattleVoteType) => {
+    if ((vote === 'like' && likeBlocked) || (vote === 'dislike' && dislikeBlocked)) {
+      setVoteErrorMessage(null);
+      onBlockedVote(vote);
+      return;
+    }
+
     setVotePending(true);
-    setVoteError(false);
+    setVoteErrorMessage(null);
     try {
       await onSetVote(entry, vote);
     } catch (error) {
       console.error('Failed to vote on battle entry:', error);
-      setVoteError(true);
+      if (error instanceof BattleVoteLimitError) {
+        setVoteErrorMessage(
+          t(
+            error.voteType === 'like'
+              ? 'You can only give 1 like per battle.'
+              : 'You can only give 1 dislike per battle.'
+          )
+        );
+      } else {
+        setVoteErrorMessage(t('Couldn’t save vote'));
+      }
     } finally {
       setVotePending(false);
     }
@@ -1130,9 +1306,11 @@ function BattleEntryCard({
       <BattleMedia
         fallback={
           <View style={styles.entryMediaFallback}>
-            <Text style={styles.entryMediaFallbackIcon}>
-              {entry.mediaType === 'video' ? '🎬' : '📷'}
-            </Text>
+            <SymbolView
+              name={entry.mediaType === 'video' ? APP_ICONS.video : APP_ICONS.photo}
+              size={24}
+              tintColor={themeColor('#AAA39A', mode, 'tintColor')}
+            />
             <Text style={styles.entryMediaFallbackText}>{t('Media preview')}</Text>
           </View>
         }
@@ -1140,48 +1318,93 @@ function BattleEntryCard({
         source={entry.mediaUrl}
         style={styles.entryMedia}
       />
-      <Text numberOfLines={1} style={styles.entryCreator}>{entry.creator}</Text>
-      {canVote ? (
+      <Text numberOfLines={1} style={[styles.entryCreator, !votingOpen && styles.entryCreatorOpen]}>
+        {entry.creator}
+      </Text>
+      {votingOpen && canVote ? (
         <View style={styles.voteChoices}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('Like the entry by {name}', { name: entry.creator })}
-            accessibilityState={{ selected: entry.myVote === 'like', disabled: votePending }}
+            accessibilityState={{
+              selected: entry.myVote === 'like',
+              disabled: votePending || likeBlocked,
+            }}
             disabled={votePending}
             onPress={() => void setVote('like')}
             style={[
               styles.voteChoice,
               entry.myVote === 'like' && styles.likeSelected,
+              likeBlocked && styles.voteChoiceDisabled,
             ]}>
+            <SymbolView
+              name={APP_ICONS.like}
+              size={14}
+              tintColor={
+                entry.myVote === 'like'
+                  ? mode === 'light'
+                    ? '#FFFFFF'
+                    : '#171717'
+                  : themeColor('#F3F0EB', mode, 'tintColor')
+              }
+            />
             <Text style={[styles.voteChoiceText, entry.myVote === 'like' && styles.voteSelectedText]}>
-              ♥ {entry.likes}
+              {entry.likes}
             </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('Dislike the entry by {name}', { name: entry.creator })}
-            accessibilityState={{ selected: entry.myVote === 'dislike', disabled: votePending }}
+            accessibilityState={{
+              selected: entry.myVote === 'dislike',
+              disabled: votePending || dislikeBlocked,
+            }}
             disabled={votePending}
             onPress={() => void setVote('dislike')}
             style={[
               styles.voteChoice,
               entry.myVote === 'dislike' && styles.dislikeSelected,
+              dislikeBlocked && styles.voteChoiceDisabled,
             ]}>
+            <SymbolView
+              name={APP_ICONS.dislike}
+              size={14}
+              tintColor={
+                entry.myVote === 'dislike'
+                  ? '#FFFFFF'
+                  : themeColor('#F3F0EB', mode, 'tintColor')
+              }
+            />
             <Text
               style={[
                 styles.voteChoiceText,
-                entry.myVote === 'dislike' && styles.voteSelectedText,
+                entry.myVote === 'dislike' && styles.dislikeSelectedText,
               ]}>
-              👎 {entry.dislikes}
+              {entry.dislikes}
             </Text>
           </Pressable>
         </View>
-      ) : (
-        <Text style={styles.entryVoteCount}>
-          ♥ {entry.likes} · 👎 {entry.dislikes} · {entry.score >= 0 ? '+' : ''}{entry.score}
-        </Text>
-      )}
-      {voteError && <Text style={styles.voteError}>{t('Couldn’t save vote')}</Text>}
+      ) : votingOpen ? (
+        <View style={styles.voteChoices}>
+          <View style={styles.readOnlyVotePill}>
+            <SymbolView
+              name={APP_ICONS.like}
+              size={14}
+              tintColor={themeColor('#F5A047', mode, 'tintColor')}
+            />
+            <Text style={styles.readOnlyVoteText}>{entry.likes}</Text>
+          </View>
+          <View style={styles.readOnlyVotePill}>
+            <SymbolView
+              name={APP_ICONS.dislike}
+              size={14}
+              tintColor={themeColor('#AAA39A', mode, 'tintColor')}
+            />
+            <Text style={styles.readOnlyVoteText}>{entry.dislikes}</Text>
+          </View>
+        </View>
+      ) : null}
+      {voteErrorMessage && <Text style={styles.voteError}>{voteErrorMessage}</Text>}
     </View>
   );
 }
@@ -1205,35 +1428,71 @@ function BattleCard({
   now,
   pinned,
   displayName,
+  currentUserId,
   userAvatar,
   onTogglePin,
   onPressJoin,
+  onCloseEntries,
   onSetEntryVote,
 }: {
   battle: UserBattle;
   now: number;
   pinned: boolean;
   displayName: string;
+  currentUserId?: string | null;
   userAvatar?: string | null;
   onTogglePin: (battleId: string, pinned: boolean) => void;
   onPressJoin?: (battle: UserBattle) => void;
+  onCloseEntries?: (battleId: string) => Promise<void>;
   onSetEntryVote?: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
 }) {
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
   const [rulesExpanded, setRulesExpanded] = useState(false);
+  const [confirmingClose, setConfirmingClose] = useState(false);
+  const [closingEntries, setClosingEntries] = useState(false);
+  const [closeEntriesError, setCloseEntriesError] = useState<string | null>(null);
 
   const stage = getBattleStatus(battle, now);
   const battleOwner =
     typeof battle.owner === 'string' && battle.owner.trim() ? battle.owner.trim() : 'Player';
+  const isBattleOwner =
+    currentUserId && battle.ownerId ? battle.ownerId === currentUserId : battleOwner === displayName;
+
+  const confirmCloseEntries = async () => {
+    if (!onCloseEntries || closingEntries) {
+      return;
+    }
+    setClosingEntries(true);
+    setCloseEntriesError(null);
+    try {
+      await onCloseEntries(battle.id);
+      setConfirmingClose(false);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message.toLowerCase() : '';
+      if (msg.includes('only the battle creator')) {
+        setCloseEntriesError(t('Only the battle creator can close entries early.'));
+      } else if (msg.includes('migration')) {
+        setCloseEntriesError(
+          t('Database update needed to close entries early. Run the latest Supabase migration.')
+        );
+      } else {
+        setCloseEntriesError(
+          t('Could not start voting early. Check your connection and try again.')
+        );
+      }
+    } finally {
+      setClosingEntries(false);
+    }
+  };
   const winners = getBattleWinners(battle.entries ?? []);
   const leadWinner = stage !== 'open' ? (winners[0] ?? null) : null;
   const isShowingWinner = leadWinner !== null;
   const featuredAvatarName = leadWinner ? leadWinner.creator : battleOwner;
   const featuredLabel = leadWinner
     ? winners.length > 1
-      ? `👑 ${leadWinner.creator} +${winners.length - 1}`
-      : `👑 ${leadWinner.creator}`
+      ? `${leadWinner.creator} +${winners.length - 1}`
+      : leadWinner.creator
     : battleOwner;
   const featuredAvatarUri =
     leadWinner?.isMine || featuredAvatarName === displayName ? userAvatar : undefined;
@@ -1255,7 +1514,12 @@ function BattleCard({
   const heroFallback = (
     <View style={styles.battleHeroFallback}>
       <View style={styles.battleHeroGlow} />
-      <Text style={styles.battleHeroEmoji}>{battle.icon || '⚡'}</Text>
+      <BattleCategoryIcon
+        category={battle.category}
+        icon={battle.icon}
+        size={46}
+        color={themeColor('#F28C28', mode, 'tintColor')}
+      />
     </View>
   );
 
@@ -1297,11 +1561,19 @@ function BattleCard({
                 styles.battleAuthorNamePill,
                 isShowingWinner && styles.battleAuthorNamePillWinner,
               ]}>
+              {isShowingWinner ? (
+                <SymbolView
+                  name={APP_ICONS.crown}
+                  size={13}
+                  tintColor={mode === 'light' ? '#FFFFFF' : '#171717'}
+                />
+              ) : null}
               <Text
                 numberOfLines={1}
                 style={[
                   styles.battleAuthorNameText,
                   isShowingWinner && styles.battleAuthorWinnerText,
+                  styles.battleAuthorNameTextShrink,
                 ]}>
                 {featuredLabel}
               </Text>
@@ -1313,7 +1585,12 @@ function BattleCard({
 
         <View style={styles.battleHeroBottomRow}>
           <View style={styles.battleCategoryOverlay}>
-            <Text style={styles.battleCategoryIcon}>{battle.icon}</Text>
+            <BattleCategoryIcon
+              category={battle.category}
+              icon={battle.icon}
+              size={13}
+              color={themeColor('#F3F0EB', mode, 'tintColor')}
+            />
             <Text style={styles.battleCategoryOverlayText}>{categoryLabel(battle.category)}</Text>
           </View>
           <BattleStageBadge stage={stage} />
@@ -1364,14 +1641,81 @@ function BattleCard({
               battle.joined && styles.joinedBattleButton,
               pressed && { opacity: 0.75 },
             ]}>
-            <Text
-              style={[
-                styles.joinButtonText,
-                battle.joined && styles.joinedBattleButtonText,
-              ]}>
-              {battle.joined ? `✓ ${t('Entry submitted')}` : t('Join this battle')}
-            </Text>
+            {battle.joined ? (
+              <View style={styles.joinedButtonContent}>
+                <SymbolView
+                  name={APP_ICONS.check}
+                  size={15}
+                  tintColor={themeColor('#F3F0EB', mode, 'tintColor')}
+                />
+                <Text style={[styles.joinButtonText, styles.joinedBattleButtonText]}>
+                  {t('Entry submitted')}
+                </Text>
+              </View>
+            ) : (
+              <Text style={styles.joinButtonText}>{t('Join this battle')}</Text>
+            )}
           </Pressable>
+        )}
+
+        {stage === 'open' && isBattleOwner && onCloseEntries && (
+          !confirmingClose ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('End entries & start voting')}
+              onPress={() => {
+                setCloseEntriesError(null);
+                setConfirmingClose(true);
+              }}
+              style={({ pressed }) => [
+                styles.closeEntriesButton,
+                pressed && { opacity: 0.75 },
+              ]}>
+              <Text style={styles.closeEntriesButtonText}>
+                {t('End entries & start voting')}
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={styles.closeConfirmBox}>
+              <Text style={styles.closeConfirmText}>
+                {t('Close entries now and open 24h voting? Players won’t be able to join anymore.')}
+              </Text>
+              {closeEntriesError ? (
+                <Text style={styles.closeEntriesErrorText}>{closeEntriesError}</Text>
+              ) : null}
+              <View style={styles.closeConfirmActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Cancel')}
+                  disabled={closingEntries}
+                  onPress={() => {
+                    setConfirmingClose(false);
+                    setCloseEntriesError(null);
+                  }}
+                  style={({ pressed }) => [
+                    styles.closeCancelButton,
+                    closingEntries && { opacity: 0.6 },
+                    pressed && !closingEntries && { opacity: 0.75 },
+                  ]}>
+                  <Text style={styles.closeCancelButtonText}>{t('Cancel')}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Start voting')}
+                  disabled={closingEntries}
+                  onPress={() => void confirmCloseEntries()}
+                  style={({ pressed }) => [
+                    styles.closeConfirmButton,
+                    closingEntries && { opacity: 0.6 },
+                    pressed && !closingEntries && { opacity: 0.75 },
+                  ]}>
+                  <Text style={styles.closeConfirmButtonText}>
+                    {closingEntries ? t('Starting voting…') : t('Start voting')}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          )
         )}
 
         <View style={styles.battleFooter}>
@@ -1394,7 +1738,16 @@ function BattleCard({
                 {totalVotes > 0 ? totalVotes : entriesCount}
               </Text>
             </View>
-            {battle.joined && <Text style={styles.battleJoined}>✓ {t('In')}</Text>}
+            {battle.joined && (
+              <View style={styles.battleJoinedRow}>
+                <SymbolView
+                  name={APP_ICONS.check}
+                  size={13}
+                  tintColor={themeColor('#F5A047', mode, 'tintColor')}
+                />
+                <Text style={styles.battleJoined}>{t('In')}</Text>
+              </View>
+            )}
           </View>
 
           <Text style={styles.battleFooterTime}>{timeSummary}</Text>
@@ -1404,10 +1757,9 @@ function BattleCard({
   );
 }
 
-const PLACE_MEDALS = ['🥇', '🥈', '🥉'];
-
 function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
   const styles = useThemedStyles(baseStyles);
+  const { mode } = useAppTheme();
   const winners = getBattleWinners(entries);
   const standings = getBattleStandings(entries);
   const hasVotes = entries.some((entry) => entry.likes + entry.dislikes > 0);
@@ -1416,9 +1768,9 @@ function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
     (hasVotes && place === 1 ? 3 : 0) +
     (entry.likes > 0 ? 1 : 0) -
     (hasVotes && entries.length > 1 && entry.score === lowestScore ? 1 : 0);
-  const scoreSummary = (entry: UserBattleEntry, place: number) => {
+  const scoreSuffix = (entry: UserBattleEntry, place: number) => {
     const points = pointsFor(entry, place);
-    return `♥ ${entry.likes} · 👎 ${entry.dislikes} · ${t('Score')} ${entry.score >= 0 ? '+' : ''}${entry.score} · ${points >= 0 ? '+' : ''}${formatPoints(points)}`;
+    return `· ${t('Score')} ${entry.score >= 0 ? '+' : ''}${entry.score} · ${points >= 0 ? '+' : ''}${formatPoints(points)}`;
   };
 
   if (entries.length === 0) {
@@ -1439,9 +1791,16 @@ function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
 
   return (
     <View style={styles.resultsSection} accessibilityLabel={t('Battle results')}>
-      <Text style={styles.resultsHeading}>
-        🏆 {winners.length > 1 ? t('Shared win') : t('Winner')}
-      </Text>
+      <View style={styles.resultsHeadingRow}>
+        <SymbolView
+          name={APP_ICONS.trophy}
+          size={16}
+          tintColor={themeColor('#FFAA45', mode, 'tintColor')}
+        />
+        <Text style={styles.resultsHeading}>
+          {winners.length > 1 ? t('Shared win') : t('Winner')}
+        </Text>
+      </View>
       {winners.map((winner) => (
         <View key={winner.id} style={styles.winnerCard}>
           <BattleMedia source={winner.mediaUrl} mediaType={winner.mediaType} style={styles.winnerMedia} />
@@ -1450,12 +1809,16 @@ function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
               {winner.creator}
               {winner.isMine ? ` (${t('you')})` : ''}
             </Text>
-            <Text style={styles.winnerVotes}>
-              {scoreSummary(
+            <EntryVoteStats
+              likes={winner.likes}
+              dislikes={winner.dislikes}
+              color={themeColor('#F5A047', mode, 'tintColor')}
+              textStyle={styles.winnerVotes}
+              suffix={scoreSuffix(
                 winner,
                 standings.find((standing) => standing.entry.id === winner.id)?.place ?? 1
               )}
-            </Text>
+            />
           </View>
         </View>
       ))}
@@ -1465,12 +1828,18 @@ function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
             .filter((standing) => standing.place > 1)
             .map(({ entry, place }) => (
               <View key={entry.id} style={styles.podiumRow}>
-                <Text style={styles.podiumPlace}>{PLACE_MEDALS[place - 1] ?? `${place}.`}</Text>
+                <Text style={styles.podiumPlace}>{`${place}.`}</Text>
                 <Text numberOfLines={1} style={styles.podiumRowName}>
                   {entry.creator}
                   {entry.isMine ? ` (${t('you')})` : ''}
                 </Text>
-                <Text style={styles.podiumVotes}>{scoreSummary(entry, place)}</Text>
+                <EntryVoteStats
+                  likes={entry.likes}
+                  dislikes={entry.dislikes}
+                  color={themeColor('#AAA39A', mode, 'tintColor')}
+                  textStyle={styles.podiumVotes}
+                  suffix={scoreSuffix(entry, place)}
+                />
               </View>
             ))}
         </View>
@@ -2692,11 +3061,7 @@ const baseStyles = StyleSheet.create({
     borderRadius: 22,
     backgroundColor: '#202020',
   },
-  emptyMineIcon: {
-    fontSize: 30,
-  },
   emptyMineTitle: {
-    marginTop: 12,
     color: '#F3F0EB',
     fontSize: 17,
     fontWeight: '700',
@@ -3151,6 +3516,9 @@ const baseStyles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#F2E3D0',
   },
+  rankingRowLast: {
+    borderBottomWidth: 0,
+  },
   rankingPlace: {
     width: 28,
     color: '#AAA39A',
@@ -3268,9 +3636,6 @@ const baseStyles = StyleSheet.create({
   selectedBattleCategoryFilter: {
     backgroundColor: '#F28C28',
   },
-  battleCategoryFilterEmoji: {
-    fontSize: 12,
-  },
   battleCategoryFilterText: {
     color: '#AAA39A',
     fontSize: 13,
@@ -3317,9 +3682,6 @@ const baseStyles = StyleSheet.create({
     borderRadius: 56,
     backgroundColor: '#3A2919',
   },
-  battleHeroEmoji: {
-    fontSize: 54,
-  },
   battleHeroTopRow: {
     position: 'absolute',
     top: 12,
@@ -3347,6 +3709,9 @@ const baseStyles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   battleAuthorNamePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     marginLeft: -10,
     paddingLeft: 16,
     paddingRight: 12,
@@ -3362,6 +3727,9 @@ const baseStyles = StyleSheet.create({
     color: '#171717',
     fontSize: 13,
     fontWeight: '700',
+  },
+  battleAuthorNameTextShrink: {
+    flexShrink: 1,
   },
   battleAuthorWinnerText: {
     color: '#171717',
@@ -3404,9 +3772,6 @@ const baseStyles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 14,
     backgroundColor: '#222222',
-  },
-  battleCategoryIcon: {
-    fontSize: 12,
   },
   battleCategoryText: {
     color: '#AAA39A',
@@ -3452,8 +3817,13 @@ const baseStyles = StyleSheet.create({
     borderRadius: 18,
     backgroundColor: '#2A2118',
   },
-  resultsHeading: {
+  resultsHeadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     marginBottom: 10,
+  },
+  resultsHeading: {
     color: '#FFAA45',
     fontSize: 15,
     fontWeight: '700',
@@ -3498,7 +3868,9 @@ const baseStyles = StyleSheet.create({
   },
   podiumPlace: {
     width: 24,
-    fontSize: 15,
+    color: '#D2CCC4',
+    fontSize: 13,
+    fontWeight: '600',
     textAlign: 'center',
   },
   podiumRowName: {
@@ -3541,11 +3913,8 @@ const baseStyles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 6,
     backgroundColor: '#202020',
-  },
-  entryMediaFallbackIcon: {
-    fontSize: 24,
   },
   entryMediaFallbackText: {
     color: '#AAA39A',
@@ -3557,6 +3926,10 @@ const baseStyles = StyleSheet.create({
     color: '#F3F0EB',
     fontSize: 12,
     fontWeight: '600',
+    textAlign: 'center',
+  },
+  entryCreatorOpen: {
+    marginBottom: 2,
   },
   voteChoices: {
     flexDirection: 'row',
@@ -3566,16 +3939,24 @@ const baseStyles = StyleSheet.create({
   voteChoice: {
     minHeight: 34,
     flex: 1,
+    flexDirection: 'row',
+    gap: 5,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 12,
-    backgroundColor: '#33302C',
+    backgroundColor: '#3A3530',
+  },
+  voteChoiceDisabled: {
+    opacity: 0.45,
   },
   likeSelected: {
     backgroundColor: '#F28C28',
   },
   dislikeSelected: {
-    backgroundColor: '#8E3B35',
+    backgroundColor: '#DF4444',
+  },
+  dislikeSelectedText: {
+    color: '#FFFFFF',
   },
   voteChoiceText: {
     color: '#F3F0EB',
@@ -3585,9 +3966,31 @@ const baseStyles = StyleSheet.create({
   voteSelectedText: {
     color: '#171717',
   },
-  entryVoteCount: {
-    marginTop: 9,
-    color: '#F5A047',
+  voteStatsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  voteStatInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  readOnlyVotePill: {
+    minHeight: 34,
+    flex: 1,
+    flexDirection: 'row',
+    gap: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#49321F',
+    backgroundColor: '#222222',
+  },
+  readOnlyVoteText: {
+    color: '#F3F0EB',
     fontSize: 12,
     fontWeight: '600',
   },
@@ -3596,6 +3999,26 @@ const baseStyles = StyleSheet.create({
     marginBottom: 6,
     color: '#AAA39A',
     fontSize: 12,
+  },
+  voteQuotaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 5,
+    marginTop: 2,
+    marginBottom: 6,
+  },
+  voteQuotaText: {
+    color: '#F5A047',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  voteLimitNotice: {
+    marginBottom: 8,
+    color: '#F28C28',
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
   },
   voteError: {
     marginTop: 4,
@@ -3618,6 +4041,11 @@ const baseStyles = StyleSheet.create({
   joinedBattleButton: {
     backgroundColor: '#3A3530',
   },
+  joinedButtonContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   joinButtonText: {
     color: '#171717',
     fontSize: 14,
@@ -3625,6 +4053,73 @@ const baseStyles = StyleSheet.create({
   },
   joinedBattleButtonText: {
     color: '#F3F0EB',
+  },
+  closeEntriesButton: {
+    backgroundColor: '#29231D',
+    borderWidth: 1,
+    borderColor: '#49321F',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeEntriesButtonText: {
+    color: '#F5A047',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  closeConfirmBox: {
+    backgroundColor: '#222222',
+    borderWidth: 1,
+    borderColor: '#49321F',
+    borderRadius: 12,
+    padding: 12,
+    gap: 10,
+  },
+  closeConfirmText: {
+    color: '#F3F0EB',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  closeEntriesErrorText: {
+    color: '#B84235',
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  closeConfirmActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  closeCancelButton: {
+    flex: 1,
+    backgroundColor: '#29231D',
+    borderWidth: 1,
+    borderColor: '#49321F',
+    borderRadius: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeCancelButtonText: {
+    color: '#D2CCC4',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  closeConfirmButton: {
+    flex: 1,
+    backgroundColor: '#F28C28',
+    borderRadius: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeConfirmButtonText: {
+    color: '#171717',
+    fontSize: 13,
+    fontWeight: '700',
   },
   participationOverlay: {
     flex: 1,
@@ -3680,10 +4175,6 @@ const baseStyles = StyleSheet.create({
     borderRadius: 15,
     backgroundColor: '#222222',
   },
-  participationActionIcon: {
-    color: '#F28C28',
-    fontSize: 24,
-  },
   participationActionText: {
     color: '#F3F0EB',
     fontSize: 15,
@@ -3728,6 +4219,11 @@ const baseStyles = StyleSheet.create({
   battleMetaText: {
     color: '#AAA39A',
     fontSize: 12,
+  },
+  battleJoinedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   battleJoined: {
     color: '#F5A047',

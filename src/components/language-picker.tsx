@@ -27,22 +27,21 @@ export function LanguagePicker({ value, onChange, disabled, large, style }: Lang
             accessibilityState={{ checked: selected, disabled }}
             disabled={disabled}
             onPress={() => onChange(language.id)}
-            style={({ pressed }) => [
-              styles.option,
-              large ? styles.largeOption : styles.smallOption,
-              selected && styles.selectedOption,
-              pressed && styles.pressed,
-            ]}>
-            <Text style={large ? styles.largeFlag : styles.flag}>{language.flag}</Text>
-            <Text
-              style={[
-                styles.optionText,
-                large && styles.largeOptionText,
-                selected && styles.selectedOptionText,
+              style={({ pressed }) => [
+                styles.option,
+                large ? styles.largeOption : styles.smallOption,
+                selected && styles.selectedOption,
+                pressed && styles.pressed,
               ]}>
-              {language.label}
-            </Text>
-          </Pressable>
+              <Text
+                style={[
+                  styles.optionText,
+                  large && styles.largeOptionText,
+                  selected && styles.selectedOptionText,
+                ]}>
+                {language.label}
+              </Text>
+            </Pressable>
         );
       })}
     </View>
@@ -83,12 +82,6 @@ const baseStyles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.7,
-  },
-  flag: {
-    fontSize: 18,
-  },
-  largeFlag: {
-    fontSize: 22,
   },
   optionText: {
     color: '#F3F0EB',

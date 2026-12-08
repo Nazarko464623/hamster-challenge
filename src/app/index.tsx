@@ -2,11 +2,13 @@ import { BlurTargetView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { SymbolView } from 'expo-symbols';
 import { useEffect } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { welcomeBlurTarget } from '@/components/auth-blur-target';
-import { useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
+import { APP_ICONS } from '@/components/app-icons';
+import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { LanguagePicker } from '@/components/language-picker';
 import { useI18n } from '@/components/language-provider';
 import { LANGUAGES } from '@/lib/i18n';
@@ -81,16 +83,21 @@ export default function WelcomeScreen() {
       ) : null}
 
       {ready && chosen ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('Change language to {language}', { language: otherLanguage.label })}
-          hitSlop={8}
-          onPress={() => chooseLanguage(otherLanguage.id)}
-          style={({ pressed }) => [styles.languageSwitch, pressed && styles.languageSwitchPressed]}>
-          <Text style={styles.languageSwitchText}>
-            {otherLanguage.flag} {otherLanguage.id === 'uk' ? 'UA' : 'EN'}
-          </Text>
-        </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('Change language to {language}', { language: otherLanguage.label })}
+            hitSlop={8}
+            onPress={() => chooseLanguage(otherLanguage.id)}
+            style={({ pressed }) => [styles.languageSwitch, pressed && styles.languageSwitchPressed]}>
+            <View style={styles.languageSwitchContent}>
+              <SymbolView
+                name={APP_ICONS.globe}
+                size={15}
+                tintColor={themeColor('#F3F0EB', mode, 'tintColor')}
+              />
+              <Text style={styles.languageSwitchText}>{otherLanguage.code}</Text>
+            </View>
+          </Pressable>
       ) : null}
 
       {ready && chosen ? (
@@ -245,6 +252,11 @@ const baseStyles = StyleSheet.create({
   },
   languageSwitchPressed: {
     opacity: 0.7,
+  },
+  languageSwitchContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   languageSwitchText: {
     color: '#F3F0EB',

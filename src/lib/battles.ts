@@ -98,9 +98,24 @@ export class BattleClosedError extends Error {
   }
 }
 
+export class BattleVoteLimitError extends Error {
+  voteType: BattleVoteType;
+
+  constructor(voteType: BattleVoteType) {
+    super(
+      voteType === 'like'
+        ? 'You can only give 1 like per battle.'
+        : 'You can only give 1 dislike per battle.'
+    );
+    this.name = 'BattleVoteLimitError';
+    this.voteType = voteType;
+  }
+}
+
 export type UserBattle = {
   id: string;
   owner: string;
+  ownerId?: string;
   title: string;
   category: string;
   icon: string;
@@ -437,6 +452,7 @@ export async function createBattleWithEntry(input: CreateBattleInput): Promise<U
   return {
     id: battleData.id,
     owner: input.owner,
+    ownerId: user.id,
     title: input.title.trim(),
     category: input.category,
     icon: categoryIcon(input.category),
@@ -530,6 +546,7 @@ export async function getSharedBattles(): Promise<UserBattle[]> {
       id: battle.id,
       joined: userId ? entries.some((entry) => entry.creator_id === userId) : false,
       owner: owner?.nickname ?? 'Player',
+      ownerId: battle.owner_id ?? undefined,
       title: battle.title,
       category: battle.category,
       icon: categoryIcon(battle.category),
@@ -557,6 +574,34 @@ export async function setBattleEntryVote(entryId: string, vote: BattleVoteType |
     throw new Error('Sign in to vote on battle entries.');
   }
 
+  if (vote) {
+    const { data: targetEntry, error: entryLookupError } = await supabase
+      .from('battle_entries')
+      .select('battle_id')
+      .eq('id', entryId)
+      .maybeSingle();
+    if (entryLookupError) {
+      throw entryLookupError;
+    }
+
+    if (targetEntry?.battle_id) {
+      const { data: existingBattleVote, error: limitCheckError } = await supabase
+        .from('battle_entry_votes')
+        .select('entry_id, battle_entries!inner(battle_id)')
+        .eq('voter_id', user.id)
+        .eq('vote_type', vote)
+        .eq('battle_entries.battle_id', targetEntry.battle_id)
+        .neq('entry_id', entryId)
+        .limit(1);
+      if (limitCheckError) {
+        throw limitCheckError;
+      }
+      if (existingBattleVote && existingBattleVote.length > 0) {
+        throw new BattleVoteLimitError(vote);
+      }
+    }
+  }
+
   const result = vote
     ? await supabase
         .from('battle_entry_votes')
@@ -574,8 +619,72 @@ export async function setBattleEntryVote(entryId: string, vote: BattleVoteType |
           .eq('entry_id', entryId)
           .eq('voter_id', user.id);
   if (result.error) {
+    const lower = result.error.message.toLowerCase();
+    if (vote && lower.includes('1 like per battle')) {
+      throw new BattleVoteLimitError('like');
+    }
+    if (vote && lower.includes('1 dislike per battle')) {
+      throw new BattleVoteLimitError('dislike');
+    }
     throw result.error;
   }
+}
+
+async function updateCachedBattleEndsAt(userKey: string, battleId: string, endsAt: string) {
+  const mine = await readMineData(userKey);
+  if (mine.createdBattles.some((battle) => battle.id === battleId)) {
+    await writeMineData(userKey, {
+      ...mine,
+      createdBattles: mine.createdBattles.map((battle) =>
+        battle.id === battleId ? { ...battle, endsAt, status: 'active' } : battle
+      ),
+    });
+  }
+
+  const local = await readLocalBattles();
+  if (local.some((battle) => battle.id === battleId)) {
+    await AsyncStorage.setItem(
+      localBattlesKey,
+      JSON.stringify(
+        local.map((battle) =>
+          battle.id === battleId ? { ...battle, endsAt, status: 'active' } : battle
+        )
+      )
+    );
+  }
+}
+
+/** Ends entry collection early so the battle moves directly into its 24-hour voting phase. */
+export async function closeBattleEntriesEarly(battleId: string, userKey: string): Promise<string> {
+  if (!isUuid(battleId)) {
+    const closedAt = new Date().toISOString();
+    await updateCachedBattleEndsAt(userKey, battleId, closedAt);
+    return closedAt;
+  }
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  const user = sessionData.session?.user;
+  if (!user) {
+    throw new Error('Sign in to close battle entries.');
+  }
+
+  const { data, error } = await supabase.rpc('close_battle_entries', {
+    p_battle_id: battleId,
+  });
+
+  if (error) {
+    const lower = error.message.toLowerCase();
+    if (error.code === 'PGRST202' || lower.includes('could not find the function')) {
+      throw new Error(
+        'Database update needed to close entries early. Run the latest Supabase migration.'
+      );
+    }
+    throw error;
+  }
+
+  const closedAt = typeof data === 'string' && data ? data : new Date().toISOString();
+  await updateCachedBattleEndsAt(userKey, battleId, closedAt);
+  return closedAt;
 }
 
 export type BattleStanding = {
@@ -609,14 +718,14 @@ export function getBattleWinners(entries: UserBattleEntry[] = []): UserBattleEnt
 
 function categoryIcon(category: string) {
   const icons: Record<string, string> = {
-    Sport: '🏀',
-    Sports: '🏀',
-    Photo: '📷',
-    Art: '🎨',
-    Music: '🎵',
-    Gaming: '🎮',
-    Food: '🍔',
-    Other: '✨',
+    Sport: 'sport',
+    Sports: 'sport',
+    Photo: 'photo',
+    Art: 'art',
+    Music: 'music',
+    Gaming: 'gaming',
+    Food: 'food',
+    Other: 'other',
   };
-  return icons[category] ?? '✨';
+  return icons[category] ?? 'other';
 }

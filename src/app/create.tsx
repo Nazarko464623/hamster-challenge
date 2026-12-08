@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
+import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { useFonts } from 'expo-font';
 import Slider from '@react-native-community/slider';
@@ -18,6 +19,7 @@ import Animated, {
 import Svg, { Path } from 'react-native-svg';
 
 import { BattleMedia, type BattleMediaType } from '@/components/battle-media';
+import { APP_ICONS } from '@/components/app-icons';
 import { createBattleWithEntry, saveCreatedBattle, type UserBattle } from '@/lib/battles';
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { useI18n } from '@/components/language-provider';
@@ -91,13 +93,13 @@ export default function CreateScreen() {
     }
 
     const categoryIcons: Record<(typeof categories)[number], string> = {
-      sport: '🏀',
-      photo: '📷',
-      art: '🎨',
-      music: '🎵',
-      gaming: '🎮',
-      food: '🍔',
-      other: '✨',
+      sport: 'sport',
+      photo: 'photo',
+      art: 'art',
+      music: 'music',
+      gaming: 'gaming',
+      food: 'food',
+      other: 'other',
     };
     const createdAt = new Date().toISOString();
     const endsAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
@@ -241,11 +243,19 @@ export default function CreateScreen() {
           <Text style={styles.sectionLabel}>{t('Add your photo or video')}</Text>
           <View style={styles.artworkActions}>
             <Pressable accessibilityRole="button" accessibilityLabel={t('Take a photo')} onPress={() => chooseArtwork('camera')} style={styles.artworkButton}>
-              <Text style={styles.artworkButtonIcon}>⌾</Text>
+              <SymbolView
+                name={APP_ICONS.camera}
+                size={24}
+                tintColor={themeColor('#F28C28', mode, 'tintColor')}
+              />
               <Text style={styles.artworkButtonText}>{t('Camera')}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={t('Choose from gallery')} onPress={() => chooseArtwork('gallery')} style={styles.artworkButton}>
-              <Text style={styles.artworkButtonIcon}>▧</Text>
+              <SymbolView
+                name={APP_ICONS.gallery}
+                size={24}
+                tintColor={themeColor('#F28C28', mode, 'tintColor')}
+              />
               <Text style={styles.artworkButtonText}>{t('Gallery')}</Text>
             </Pressable>
           </View>
@@ -572,15 +582,11 @@ const baseStyles = StyleSheet.create({
     minHeight: 76,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
     borderRadius: 22,
     backgroundColor: '#222222',
   },
-  artworkButtonIcon: {
-    color: '#F28C28',
-    fontSize: 26,
-  },
   artworkButtonText: {
-    marginTop: 4,
     color: '#F3F0EB',
     fontSize: 14,
   },

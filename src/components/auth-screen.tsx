@@ -1,6 +1,7 @@
 import { BlurView } from 'expo-blur';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
@@ -16,6 +17,7 @@ import {
 } from 'react-native';
 
 import { welcomeBlurTarget } from './auth-blur-target';
+import { APP_ICONS } from '@/components/app-icons';
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { useI18n } from '@/components/language-provider';
 import { getEmailSuggestions, hasInvalidEmailChars, isValidEmail } from '@/lib/email-domains';
@@ -417,7 +419,13 @@ export function AuthScreen({ mode }: AuthScreenProps) {
                     acceptedTerms && styles.checkboxChecked,
                     validationErrors.terms && styles.checkboxError,
                   ]}>
-                  {acceptedTerms ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                  {acceptedTerms ? (
+                    <SymbolView
+                      name={APP_ICONS.check}
+                      size={14}
+                      tintColor={isDark ? '#171717' : '#FFFFFF'}
+                    />
+                  ) : null}
                 </Pressable>
                 <Text style={[styles.consentText, validationErrors.terms && styles.consentTextError]}>
                   {t('I agree to the')}{' '}
@@ -627,12 +635,6 @@ const baseStyles = StyleSheet.create({
   },
   checkboxError: {
     borderColor: '#D47A62',
-  },
-  checkboxMark: {
-    marginTop: -1,
-    color: '#171717',
-    fontSize: 14,
-    fontWeight: '800',
   },
   consentText: {
     flex: 1,

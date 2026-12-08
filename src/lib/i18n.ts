@@ -12,9 +12,9 @@ import { uk, type TranslationKey } from '@/lib/translations-uk';
 export type { TranslationKey };
 export type Language = 'uk' | 'en';
 
-export const LANGUAGES: { id: Language; label: string; flag: string }[] = [
-  { id: 'uk', label: 'Українська', flag: '🇺🇦' },
-  { id: 'en', label: 'English', flag: '🇬🇧' },
+export const LANGUAGES: { id: Language; label: string; code: string }[] = [
+  { id: 'uk', label: 'Українська', code: 'UA' },
+  { id: 'en', label: 'English', code: 'EN' },
 ];
 
 export const DEFAULT_LANGUAGE: Language = 'en';
