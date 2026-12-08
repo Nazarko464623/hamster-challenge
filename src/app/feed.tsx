@@ -15,7 +15,6 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -91,6 +90,8 @@ import {
   type TranslationKey,
 } from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
+import { playSound } from '@/lib/sounds';
+import { SoundPressable as Pressable } from '@/components/sound-pressable';
 
 const feedTabs = [
   {
@@ -121,7 +122,55 @@ type FeedTabId = (typeof feedTabs)[number]['id'];
 type BattleStatus = 'live' | 'ended' | 'mine';
 type BattleCategory = 'All' | 'Sports' | 'Art' | 'Photo';
 
+type BattleNotification = {
+  id: string;
+  icon: string;
+  title: string;
+  body: string;
+};
+
 const battleCategories: BattleCategory[] = ['All', 'Sports', 'Art', 'Photo'];
+
+function getBattleNotifications(battles: UserBattle[]): BattleNotification[] {
+  return battles
+    .flatMap((battle) => {
+      const entries = battle.entries ?? [];
+      const ownEntries = entries.filter((entry) => entry.isMine);
+      const winners = getBattleWinners(entries);
+      const notifications: BattleNotification[] = [];
+
+      if (battle.status === 'ended' && battle.joined) {
+        notifications.push({
+          id: `${battle.id}:ended`,
+          icon: '🏁',
+          title: t('Battle ended'),
+          body: t('{title} has ended.', { title: battle.title }),
+        });
+      }
+
+      const likes = ownEntries.reduce((total, entry) => total + entry.likes, 0);
+      if (likes > 0) {
+        notifications.push({
+          id: `${battle.id}:likes`,
+          icon: '♥',
+          title: t('Your entry received likes'),
+          body: t('{count} likes on your entry in {title}.', { count: likes, title: battle.title }),
+        });
+      }
+
+      if (battle.status === 'ended' && winners.some((entry) => entry.isMine)) {
+        notifications.push({
+          id: `${battle.id}:victory`,
+          icon: '🏆',
+          title: t('You won a battle'),
+          body: t('You won {title}.', { title: battle.title }),
+        });
+      }
+
+      return notifications;
+    })
+    .slice(0, 12);
+}
 
 export default function FeedScreen() {
   const styles = useThemedStyles(baseStyles);
@@ -852,15 +901,26 @@ function HomeContent({
   userAvatar?: string | null;
 }) {
   const styles = useThemedStyles(baseStyles);
+  const { mode } = useAppTheme();
   const [selectedCategory, setSelectedCategory] = useState<BattleCategory>('All');
   const [now, setNow] = useState(() => Date.now());
   const [participationBattle, setParticipationBattle] = useState<UserBattle | null>(null);
   const [participationError, setParticipationError] = useState<string | null>(null);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const previousNotificationCountRef = useRef<number | null>(null);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
   const createdAndSharedBattles = dedupeBattles([...createdBattles, ...sharedBattles]);
+  const notifications = getBattleNotifications(createdAndSharedBattles);
+  useEffect(() => {
+    const previousCount = previousNotificationCountRef.current;
+    if (previousCount !== null && notifications.length > previousCount) {
+      void playSound('bell');
+    }
+    previousNotificationCountRef.current = notifications.length;
+  }, [notifications.length]);
   const userLiveBattles = createdAndSharedBattles.filter((battle) => isBattleLive(battle, now));
   const userEndedBattles = createdAndSharedBattles.filter((battle) => !isBattleLive(battle, now));
   const endedBattlesWithWinner = userEndedBattles.filter(
@@ -946,7 +1006,64 @@ function HomeContent({
           <UserAvatar name={displayName} uri={userAvatar} size={36} />
           <Text style={styles.battlesTitle}>{t('Battles')}</Text>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('Notifications')}
+          accessibilityState={{ expanded: notificationsOpen }}
+          onPress={() => setNotificationsOpen(true)}
+          style={styles.notificationsButton}>
+          <SymbolView
+            name={{ ios: 'bell.fill', android: 'notifications', web: 'notifications' }}
+            size={20}
+            tintColor={themeColor('#F3F0EB', mode, 'tintColor')}
+          />
+          {notifications.length > 0 && (
+            <View style={styles.notificationsBadge}>
+              <Text style={styles.notificationsBadgeText}>
+                {notifications.length > 9 ? '9+' : notifications.length}
+              </Text>
+            </View>
+          )}
+        </Pressable>
       </View>
+
+      <Modal
+        animationType="fade"
+        transparent
+        visible={notificationsOpen}
+        onRequestClose={() => setNotificationsOpen(false)}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('Close notifications')}
+          onPress={() => setNotificationsOpen(false)}
+          style={styles.notificationsOverlay}>
+          <Pressable onPress={(event) => event.stopPropagation()} style={styles.notificationsMenu}>
+            <View style={styles.notificationsMenuHeader}>
+              <Text style={styles.notificationsMenuTitle}>{t('Notifications')}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Close notifications')}
+                onPress={() => setNotificationsOpen(false)}
+                style={styles.notificationsCloseButton}>
+                <Text style={styles.notificationsCloseText}>×</Text>
+              </Pressable>
+            </View>
+            {notifications.length === 0 ? (
+              <Text style={styles.notificationsEmpty}>{t('No notifications yet')}</Text>
+            ) : (
+              notifications.map((notification) => (
+                <View key={notification.id} style={styles.notificationRow}>
+                  <Text style={styles.notificationIcon}>{notification.icon}</Text>
+                  <View style={styles.notificationCopy}>
+                    <Text style={styles.notificationTitle}>{notification.title}</Text>
+                    <Text style={styles.notificationBody}>{notification.body}</Text>
+                  </View>
+                </View>
+              ))
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <View style={styles.battleFilters}>
         {(['live', 'ended', 'mine'] as const).map((filter) => {
@@ -3481,6 +3598,112 @@ const baseStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  notificationsButton: {
+    position: 'relative',
+    width: 42,
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 21,
+    backgroundColor: '#29231D',
+  },
+  notificationsBadge: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    minWidth: 17,
+    height: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+    borderRadius: 9,
+    backgroundColor: '#F28C28',
+  },
+  notificationsBadgeText: {
+    color: '#171717',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  notificationsOverlay: {
+    flex: 1,
+    alignItems: 'flex-end',
+    paddingTop: 78,
+    paddingHorizontal: 16,
+    backgroundColor: 'rgba(0, 0, 0, 0.28)',
+  },
+  notificationsMenu: {
+    width: '100%',
+    maxWidth: 360,
+    maxHeight: 470,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#49321F',
+    borderRadius: 20,
+    backgroundColor: '#222222',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  notificationsMenuHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  notificationsMenuTitle: {
+    color: '#F3F0EB',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  notificationsCloseButton: {
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 15,
+    backgroundColor: '#332719',
+  },
+  notificationsCloseText: {
+    color: '#D2CCC4',
+    fontSize: 21,
+    lineHeight: 23,
+  },
+  notificationsEmpty: {
+    paddingVertical: 22,
+    color: '#AAA39A',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  notificationRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingVertical: 11,
+    borderTopWidth: 1,
+    borderTopColor: '#332719',
+  },
+  notificationIcon: {
+    width: 28,
+    color: '#F28C28',
+    fontSize: 20,
+    textAlign: 'center',
+  },
+  notificationCopy: {
+    flex: 1,
+  },
+  notificationTitle: {
+    color: '#F3F0EB',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  notificationBody: {
+    marginTop: 3,
+    color: '#AAA39A',
+    fontSize: 12,
+    lineHeight: 17,
   },
   battleHeaderRow: {
     flexDirection: 'row',

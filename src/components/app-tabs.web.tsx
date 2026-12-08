@@ -8,7 +8,8 @@ import {
   TabListProps,
 } from 'expo-router/ui';
 import { SymbolView } from 'expo-symbols';
-import { Pressable, View, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { SoundPressable as Pressable } from '@/components/sound-pressable';
 
 import { ExternalLink } from './external-link';
 import { ThemedText } from './themed-text';
