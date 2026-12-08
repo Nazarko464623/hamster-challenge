@@ -49,9 +49,17 @@ function fillParams(text: string, params?: TranslationParams) {
  * Translates an English text into the current language.
  * Placeholders like {title} are filled from params: t('Join {title}', { title }).
  */
-export function t(key: TranslationKey, params?: TranslationParams): string {
-  const text = currentLanguage === 'uk' ? uk[key] ?? key : key;
+export function translateForLanguage(
+  language: Language,
+  key: TranslationKey,
+  params?: TranslationParams
+): string {
+  const text = language === 'uk' ? uk[key] ?? key : key;
   return fillParams(text, params);
+}
+
+export function t(key: TranslationKey, params?: TranslationParams): string {
+  return translateForLanguage(currentLanguage, key, params);
 }
 
 /** Locale for dates and numbers, e.g. "uk-UA". */
