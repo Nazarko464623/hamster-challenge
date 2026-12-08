@@ -1,22 +1,27 @@
-import { Audio, type AVPlaybackSource } from 'expo-av';
+import {
+  createAudioPlayer,
+  setAudioModeAsync,
+  type AudioPlayer,
+  type AudioSource,
+} from 'expo-audio';
 
 import { getPlayerPreferences } from '@/lib/player-settings';
 
 type SoundName = 'button' | 'bell';
 
-const sources: Record<SoundName, AVPlaybackSource> = {
+const sources: Record<SoundName, AudioSource> = {
   button: require('../../sounds/button.mp3'),
   bell: require('../../sounds/bell.mp3'),
 };
 
-const loadedSounds = new Map<SoundName, Promise<Audio.Sound>>();
+const loadedSounds = new Map<SoundName, AudioPlayer>();
 let audioModeReady: Promise<void> | null = null;
 
 function prepareAudioMode() {
   if (!audioModeReady) {
-    audioModeReady = Audio.setAudioModeAsync({
-      playsInSilentModeIOS: true,
-      shouldDuckAndroid: true,
+    audioModeReady = setAudioModeAsync({
+      playsInSilentMode: true,
+      interruptionMode: 'duckOthers',
     }).catch((error) => {
       audioModeReady = null;
       throw error;
@@ -25,17 +30,15 @@ function prepareAudioMode() {
   return audioModeReady;
 }
 
-async function loadSound(name: SoundName) {
+function loadSound(name: SoundName) {
   const existing = loadedSounds.get(name);
   if (existing) {
     return existing;
   }
 
-  const loading = Audio.Sound.createAsync(sources[name], { shouldPlay: false }).then(
-    ({ sound }) => sound
-  );
-  loadedSounds.set(name, loading);
-  return loading;
+  const player = createAudioPlayer(sources[name]);
+  loadedSounds.set(name, player);
+  return player;
 }
 
 export async function playSound(name: SoundName) {
@@ -47,7 +50,8 @@ export async function playSound(name: SoundName) {
 
     await prepareAudioMode();
     const sound = await loadSound(name);
-    await sound.replayAsync();
+    await sound.seekTo(0);
+    sound.play();
   } catch (error) {
     console.warn(`Could not play ${name} sound:`, error);
   }
