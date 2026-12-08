@@ -43,8 +43,8 @@ export const TERMS_OF_USE: LegalDocument = {
     {
       title: '3. Battles and voting',
       paragraphs: [
-        'A battle has three stages: open (players submit entries), voting (players vote for 24 hours after entries close) and ended (the winner is decided).',
-        'During voting, each player can like or dislike each other player’s entry, change or remove their vote, and cannot vote for their own entry. Results are final once voting ends.',
+        'A battle has three stages: open (players submit entries and vote), voting (entries are closed and voting continues for 24 hours) and ended (the winners are decided).',
+        'Players can like or dislike any other player’s entry, change or remove their vote until the battle ends, but cannot vote for their own entry. Results are final once the battle ends.',
         'Players earn 3 points for a win, 1 point for receiving at least one like, and lose 1 point for last place. Battles have no money prizes; points and ranks have no monetary value.',
       ],
     },
@@ -97,7 +97,7 @@ export const PRIVACY_POLICY: LegalDocument = {
       paragraphs: [
         'Account: your email address, nickname and password. The password is stored only in encrypted (hashed) form; nobody in the team can read it.',
         'Activity: battles you create or join, photos you submit, your votes and the direct messages you send to other players.',
-        'On your device: app settings such as theme, language and pinned battles are stored only on your phone.',
+        'On your device: app settings such as theme and language, along with your pinned battles and entry media references, are stored only on your phone.',
         'We do not collect your location, contacts or payment details, and we do not use advertising trackers.',
       ],
     },

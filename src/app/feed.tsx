@@ -49,19 +49,21 @@ import { getMyStatus, type PlayerStatus } from '@/lib/moderation';
 import {
   BattleClosedError,
   addBattleEntry,
-  describeBattleStatus,
   getBattleStatus,
   getBattleStatusLabel,
+  getBattleTimeLeft,
   getBattleStandings,
   getBattleWinners,
   getMineData,
   getSharedBattles,
   setBattlePinned,
+  setPinnedBattleEntry,
   setBattleEntryVote,
   type BattleVoteType,
   type BattleStatus as BattleStage,
   type UserBattle,
   type UserBattleEntry,
+  type PinnedBattleEntry,
 } from '@/lib/battles';
 import {
   getActiveLeaderboard,
@@ -178,6 +180,7 @@ export default function FeedScreen() {
   const [activeTab, setActiveTab] = useState<FeedTabId>('home');
   const [battleStatus, setBattleStatus] = useState<BattleStatus>('live');
   const [pinnedBattleIds, setPinnedBattleIds] = useState<string[]>([]);
+  const [pinnedEntries, setPinnedEntries] = useState<PinnedBattleEntry[]>([]);
   const [createdBattles, setCreatedBattles] = useState<UserBattle[]>([]);
   const [sharedBattles, setSharedBattles] = useState<UserBattle[]>([]);
   const [showSettings, setShowSettings] = useState(false);
@@ -201,6 +204,7 @@ export default function FeedScreen() {
     return {
       battles,
       pinnedIds: mineData.pinnedIds.filter((id) => availableIds.has(id)),
+      pinnedEntries: mineData.pinnedEntries,
       createdBattles: mineData.createdBattles.filter((battle) => availableIds.has(battle.id)),
     };
   }, [displayName]);
@@ -208,6 +212,7 @@ export default function FeedScreen() {
     (snapshot: Awaited<ReturnType<typeof loadBattles>>) => {
       setSharedBattles(snapshot.battles);
       setPinnedBattleIds(snapshot.pinnedIds);
+      setPinnedEntries(snapshot.pinnedEntries);
       setCreatedBattles(snapshot.createdBattles);
     },
     []
@@ -473,6 +478,15 @@ export default function FeedScreen() {
     setSharedBattles((current) => current.map(updateEntries));
   };
 
+  const handleTogglePinnedEntry = async (entry: PinnedBattleEntry, pinned: boolean) => {
+    await setPinnedBattleEntry(displayName, entry, pinned);
+    setPinnedEntries((current) =>
+      pinned
+        ? [entry, ...current.filter((item) => item.id !== entry.id)]
+        : current.filter((item) => item.id !== entry.id)
+    );
+  };
+
   if (playerStatus.ban) {
     return (
       <View style={styles.screen}>
@@ -519,6 +533,8 @@ export default function FeedScreen() {
             currentUserId={currentUserId}
             tags={userTags}
             userAvatar={userAvatar}
+            pinnedEntries={pinnedEntries}
+            onTogglePinnedEntry={handleTogglePinnedEntry}
             onPickAvatar={handlePickAvatar}
             onRemoveAvatar={handleRemoveAvatar}
             onOpenSettings={() => setShowSettings(true)}
@@ -530,16 +546,12 @@ export default function FeedScreen() {
           status={battleStatus}
           onStatusChange={setBattleStatus}
           pinnedBattleIds={pinnedBattleIds}
+          pinnedEntries={pinnedEntries}
           createdBattles={createdBattles}
           sharedBattles={sharedBattles}
           onJoinBattle={handleJoinBattle}
           onSetEntryVote={handleSetEntryVote}
-          onTogglePin={async (battleId, pinned) => {
-            setPinnedBattleIds((current) =>
-              pinned ? [...new Set([...current, battleId])] : current.filter((id) => id !== battleId)
-            );
-            await setBattlePinned(displayName, battleId, pinned);
-          }}
+          onToggleEntryPin={handleTogglePinnedEntry}
           displayName={displayName}
           userAvatar={userAvatar}
         />
@@ -862,11 +874,12 @@ function HomeContent({
   status,
   onStatusChange,
   pinnedBattleIds,
+  pinnedEntries,
   createdBattles,
   sharedBattles,
-  onTogglePin,
   onJoinBattle,
   onSetEntryVote,
+  onToggleEntryPin,
   displayName,
   userAvatar,
 }: {
@@ -874,15 +887,16 @@ function HomeContent({
   status: BattleStatus;
   onStatusChange: (status: BattleStatus) => void;
   pinnedBattleIds: string[];
+  pinnedEntries: PinnedBattleEntry[];
   createdBattles: UserBattle[];
   sharedBattles: UserBattle[];
-  onTogglePin: (battleId: string, pinned: boolean) => void;
   onJoinBattle: (
     battleId: string,
     artwork: string | PickedMediaAsset,
     mediaType: 'image' | 'video'
   ) => Promise<UserBattleEntry>;
   onSetEntryVote: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
+  onToggleEntryPin: (entry: PinnedBattleEntry, pinned: boolean) => Promise<void>;
   displayName: string;
   userAvatar?: string | null;
 }) {
@@ -1129,10 +1143,10 @@ function HomeContent({
           key={battle.id}
           battle={battle}
           now={now}
-          pinned={pinnedBattleIds.includes(battle.id)}
+          pinnedEntries={pinnedEntries}
           displayName={displayName}
           userAvatar={userAvatar}
-          onTogglePin={onTogglePin}
+          onToggleEntryPin={onToggleEntryPin}
           onPressJoin={(selectedBattle) => {
             setParticipationError(null);
             setParticipationBattle(selectedBattle);
@@ -1192,11 +1206,17 @@ function HomeContent({
 
 function BattleEntries({
   entries,
-  votingOpen,
+  battleId,
+  battleTitle,
+  pinnedEntries,
+  onToggleEntryPin,
   onSetVote,
 }: {
   entries: UserBattleEntry[];
-  votingOpen: boolean;
+  battleId: string;
+  battleTitle: string;
+  pinnedEntries: PinnedBattleEntry[];
+  onToggleEntryPin: (entry: PinnedBattleEntry, pinned: boolean) => Promise<void>;
   onSetVote: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
 }) {
   const styles = useThemedStyles(baseStyles);
@@ -1204,21 +1224,29 @@ function BattleEntries({
   return (
     <View style={styles.entriesSection}>
       <Text style={styles.entriesHeading}>{t('Players’ entries')} · {entries.length}</Text>
-      {!votingOpen && (
-        <Text style={styles.votingClosedText}>{t('Voting starts when entries close')}</Text>
-      )}
       <ScrollView
         horizontal
         contentContainerStyle={styles.entriesList}
         showsHorizontalScrollIndicator={false}>
-        {entries.map((entry) => (
-          <BattleEntryCard
-            key={entry.id}
-            entry={entry}
-            votingOpen={votingOpen}
-            onSetVote={onSetVote}
-          />
-        ))}
+        {entries.map((entry) => {
+          const pinnedEntry: PinnedBattleEntry = {
+            id: entry.id,
+            battleId,
+            battleTitle,
+            creator: entry.creator,
+            mediaUrl: entry.mediaUrl,
+            mediaType: entry.mediaType,
+          };
+          return (
+            <BattleEntryCard
+              key={entry.id}
+              entry={entry}
+              pinned={pinnedEntries.some((item) => item.id === entry.id)}
+              onTogglePin={(pinned) => onToggleEntryPin(pinnedEntry, pinned)}
+              onSetVote={onSetVote}
+            />
+          );
+        })}
       </ScrollView>
     </View>
   );
@@ -1226,17 +1254,22 @@ function BattleEntries({
 
 function BattleEntryCard({
   entry,
-  votingOpen,
+  pinned,
+  onTogglePin,
   onSetVote,
 }: {
   entry: UserBattleEntry;
-  votingOpen: boolean;
+  pinned: boolean;
+  onTogglePin: (pinned: boolean) => Promise<void>;
   onSetVote: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
 }) {
   const styles = useThemedStyles(baseStyles);
   const [votePending, setVotePending] = useState(false);
   const [voteError, setVoteError] = useState(false);
-  const canVote = votingOpen && !entry.isMine && !entry.id.startsWith('local-');
+  const [pinPending, setPinPending] = useState(false);
+  const [pinError, setPinError] = useState(false);
+  const isLocalEntry = entry.id.startsWith('local-');
+  const canVote = !entry.isMine && !isLocalEntry;
   const report = useReport();
 
   const setVote = async (vote: BattleVoteType) => {
@@ -1252,21 +1285,42 @@ function BattleEntryCard({
     }
   };
 
+  const togglePin = async () => {
+    setPinPending(true);
+    setPinError(false);
+    try {
+      await onTogglePin(!pinned);
+    } catch (error) {
+      console.error('Failed to update pinned battle entry:', error);
+      setPinError(true);
+    } finally {
+      setPinPending(false);
+    }
+  };
+
   return (
     <View style={styles.entryCard}>
-      <BattleMedia
-        fallback={
-          <View style={styles.entryMediaFallback}>
-            <Text style={styles.entryMediaFallbackIcon}>
-              {entry.mediaType === 'video' ? '🎬' : '📷'}
-            </Text>
-            <Text style={styles.entryMediaFallbackText}>{t('Media preview')}</Text>
-          </View>
-        }
-        mediaType={entry.mediaType}
-        source={entry.mediaUrl}
-        style={styles.entryMedia}
-      />
+      <View style={styles.entryMediaFrame}>
+        <BattleMedia
+          fallback={
+            <View style={styles.entryMediaFallback}>
+              <Text style={styles.entryMediaFallbackIcon}>
+                {entry.mediaType === 'video' ? '🎬' : '📷'}
+              </Text>
+              <Text style={styles.entryMediaFallbackText}>{t('Media preview')}</Text>
+            </View>
+          }
+          mediaType={entry.mediaType}
+          source={entry.mediaUrl}
+          style={styles.entryMedia}
+        />
+        <PinEntryButton
+          pinned={pinned}
+          disabled={pinPending}
+          onPress={() => void togglePin()}
+          style={styles.entryPinButton}
+        />
+      </View>
       <View style={styles.entryCreatorRow}>
         <Text numberOfLines={1} style={[styles.entryCreator, styles.entryCreatorName]}>{entry.creator}</Text>
         {!entry.isMine && entry.creatorId ? (
@@ -1283,46 +1337,49 @@ function BattleEntryCard({
           />
         ) : null}
       </View>
-      {canVote ? (
-        <View style={styles.voteChoices}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('Like the entry by {name}', { name: entry.creator })}
-            accessibilityState={{ selected: entry.myVote === 'like', disabled: votePending }}
-            disabled={votePending}
-            onPress={() => void setVote('like')}
+      {pinError && <Text style={styles.pinError}>{t('Couldn’t save pin')}</Text>}
+      <View style={styles.voteChoices}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('Like the entry by {name}', { name: entry.creator })}
+          accessibilityState={{
+            selected: entry.myVote === 'like',
+            disabled: !canVote || votePending,
+          }}
+          disabled={!canVote || votePending}
+          onPress={() => void setVote('like')}
+          style={[
+            styles.voteChoice,
+            !canVote && styles.voteChoiceDisabled,
+            entry.myVote === 'like' && styles.likeSelected,
+          ]}>
+          <Text style={[styles.voteChoiceText, entry.myVote === 'like' && styles.voteSelectedText]}>
+            ♥ {entry.likes}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('Dislike the entry by {name}', { name: entry.creator })}
+          accessibilityState={{
+            selected: entry.myVote === 'dislike',
+            disabled: !canVote || votePending,
+          }}
+          disabled={!canVote || votePending}
+          onPress={() => void setVote('dislike')}
+          style={[
+            styles.voteChoice,
+            !canVote && styles.voteChoiceDisabled,
+            entry.myVote === 'dislike' && styles.dislikeSelected,
+          ]}>
+          <Text
             style={[
-              styles.voteChoice,
-              entry.myVote === 'like' && styles.likeSelected,
+              styles.voteChoiceText,
+              entry.myVote === 'dislike' && styles.voteSelectedText,
             ]}>
-            <Text style={[styles.voteChoiceText, entry.myVote === 'like' && styles.voteSelectedText]}>
-              ♥ {entry.likes}
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('Dislike the entry by {name}', { name: entry.creator })}
-            accessibilityState={{ selected: entry.myVote === 'dislike', disabled: votePending }}
-            disabled={votePending}
-            onPress={() => void setVote('dislike')}
-            style={[
-              styles.voteChoice,
-              entry.myVote === 'dislike' && styles.dislikeSelected,
-            ]}>
-            <Text
-              style={[
-                styles.voteChoiceText,
-                entry.myVote === 'dislike' && styles.voteSelectedText,
-              ]}>
-              👎 {entry.dislikes}
-            </Text>
-          </Pressable>
-        </View>
-      ) : (
-        <Text style={styles.entryVoteCount}>
-          ♥ {entry.likes} · 👎 {entry.dislikes} · {entry.score >= 0 ? '+' : ''}{entry.score}
-        </Text>
-      )}
+            👎 {entry.dislikes}
+          </Text>
+        </Pressable>
+      </View>
       {voteError && <Text style={styles.voteError}>{t('Couldn’t save vote')}</Text>}
     </View>
   );
@@ -1345,19 +1402,19 @@ function getBattleDescription(battle: UserBattle, stage: BattleStage) {
 function BattleCard({
   battle,
   now,
-  pinned,
+  pinnedEntries,
   displayName,
   userAvatar,
-  onTogglePin,
+  onToggleEntryPin,
   onPressJoin,
   onSetEntryVote,
 }: {
   battle: UserBattle;
   now: number;
-  pinned: boolean;
+  pinnedEntries: PinnedBattleEntry[];
   displayName: string;
   userAvatar?: string | null;
-  onTogglePin: (battleId: string, pinned: boolean) => void;
+  onToggleEntryPin: (entry: PinnedBattleEntry, pinned: boolean) => Promise<void>;
   onPressJoin?: (battle: UserBattle) => void;
   onSetEntryVote?: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
 }) {
@@ -1393,7 +1450,9 @@ function BattleCard({
   );
   const description = getBattleDescription(battle, stage);
   const canExpand = description.length > 78;
-  const timeSummary = battle.endsAt ? describeBattleStatus(battle, now) : formatBattleTime(battle.time);
+  const timeSummary = battle.endsAt
+    ? getBattleTimeLeft(battle, now) ?? getBattleStatusLabel(stage)
+    : formatBattleTime(battle.time);
 
   const heroFallback = (
     <View style={styles.battleHeroFallback}>
@@ -1417,38 +1476,43 @@ function BattleCard({
         )}
 
         <View style={styles.battleHeroTopRow}>
-          <View
-            accessibilityLabel={
-              isShowingWinner
-                ? `${stage === 'ended' ? t('Winner') : t('Leader')}: ${featuredAvatarName}`
-                : t('Host: {name}', { name: battleOwner })
-            }
-            style={styles.battleAuthorPillWrap}>
+          <View style={styles.battleHeroIdentity}>
             <View
-              style={[
-                styles.battleAuthorAvatarRing,
-                mode === 'light' && styles.battleAuthorAvatarRingLight,
-              ]}>
-              <UserAvatar
-                name={featuredAvatarName}
-                uri={featuredAvatarUri}
-                size={32}
-              />
-            </View>
-            <View
-              style={[
-                styles.battleAuthorNamePill,
-                isShowingWinner && styles.battleAuthorNamePillWinner,
-              ]}>
-              <Text
-                numberOfLines={1}
+              accessibilityLabel={
+                isShowingWinner
+                  ? `${stage === 'ended' ? t('Winner') : t('Leader')}: ${featuredAvatarName}`
+                  : t('Host: {name}', { name: battleOwner })
+              }
+              style={styles.battleAuthorPillWrap}>
+              <View
                 style={[
-                  styles.battleAuthorNameText,
-                  isShowingWinner && styles.battleAuthorWinnerText,
+                  styles.battleAuthorAvatarRing,
+                  mode === 'light' && styles.battleAuthorAvatarRingLight,
                 ]}>
-                {featuredLabel}
-              </Text>
+                <UserAvatar
+                  name={featuredAvatarName}
+                  uri={featuredAvatarUri}
+                  size={32}
+                />
+              </View>
+              <View
+                style={[
+                  styles.battleAuthorNamePill,
+                  isShowingWinner && styles.battleAuthorNamePillWinner,
+                ]}>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.battleAuthorNameText,
+                    isShowingWinner && styles.battleAuthorWinnerText,
+                  ]}>
+                  {featuredLabel}
+                </Text>
+              </View>
             </View>
+            <Text numberOfLines={1} style={styles.battleHeroTime}>
+              {timeSummary}
+            </Text>
           </View>
 
           <View style={styles.battleHeroActions}>
@@ -1466,7 +1530,6 @@ function BattleCard({
                 }
               />
             ) : null}
-            <PinButton pinned={pinned} onPress={() => onTogglePin(battle.id, !pinned)} />
           </View>
         </View>
 
@@ -1500,38 +1563,15 @@ function BattleCard({
         {stage !== 'ended' && battle.entries && battle.entries.length > 0 && onSetEntryVote && (
           <BattleEntries
             entries={battle.entries}
-            votingOpen={stage === 'active'}
+            battleId={battle.id}
+            battleTitle={battle.title}
+            pinnedEntries={pinnedEntries}
+            onToggleEntryPin={onToggleEntryPin}
             onSetVote={onSetEntryVote}
           />
         )}
 
         {stage === 'ended' && <BattleResults entries={battle.entries ?? []} />}
-
-        {stage !== 'ended' && (stage === 'open' || Boolean(battle.joined)) && onPressJoin && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              battle.joined
-                ? t('Entry submitted for {title}', { title: battle.title })
-                : t('Join {title}', { title: battle.title })
-            }
-            accessibilityState={{ disabled: Boolean(battle.joined) }}
-            disabled={Boolean(battle.joined)}
-            onPress={() => onPressJoin(battle)}
-            style={({ pressed }) => [
-              styles.joinButton,
-              battle.joined && styles.joinedBattleButton,
-              pressed && { opacity: 0.75 },
-            ]}>
-            <Text
-              style={[
-                styles.joinButtonText,
-                battle.joined && styles.joinedBattleButtonText,
-              ]}>
-              {battle.joined ? `✓ ${t('Entry submitted')}` : t('Join this battle')}
-            </Text>
-          </Pressable>
-        )}
 
         <View style={styles.battleFooter}>
           <View style={styles.battleFooterStats}>
@@ -1553,10 +1593,35 @@ function BattleCard({
                 {totalVotes > 0 ? totalVotes : entriesCount}
               </Text>
             </View>
-            {battle.joined && <Text style={styles.battleJoined}>✓ {t('In')}</Text>}
+            {battle.joined && stage !== 'open' && (
+              <Text style={styles.battleJoined}>✓ {t('In')}</Text>
+            )}
           </View>
-
-          <Text style={styles.battleFooterTime}>{timeSummary}</Text>
+          {stage === 'open' && onPressJoin ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                battle.joined
+                  ? t('Entry submitted for {title}', { title: battle.title })
+                  : t('Join {title}', { title: battle.title })
+              }
+              accessibilityState={{ disabled: Boolean(battle.joined) }}
+              disabled={Boolean(battle.joined)}
+              onPress={() => onPressJoin(battle)}
+              style={({ pressed }) => [
+                styles.battleJoinButton,
+                battle.joined && styles.joinedBattleButton,
+                pressed && { opacity: 0.75 },
+              ]}>
+              <Text
+                style={[
+                  styles.battleJoinButtonText,
+                  battle.joined && styles.joinedBattleButtonText,
+                ]}>
+                {battle.joined ? `✓ ${t('Entry submitted')}` : t('Join this battle')}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
     </View>
@@ -1638,22 +1703,80 @@ function BattleResults({ entries }: { entries: UserBattleEntry[] }) {
   );
 }
 
-function PinButton({ pinned, onPress }: { pinned: boolean; onPress: () => void }) {
+function PinEntryButton({
+  pinned,
+  disabled,
+  onPress,
+  style,
+}: {
+  pinned: boolean;
+  disabled: boolean;
+  onPress: () => void;
+  style: StyleProp<ViewStyle>;
+}) {
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={pinned ? t('Unpin battle') : t('Pin battle')}
-      accessibilityState={{ selected: pinned }}
+      accessibilityLabel={pinned ? t('Unpin entry') : t('Pin entry')}
+      accessibilityState={{ selected: pinned, disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={styles.pinButton}>
+      style={[styles.pinButton, style, disabled && styles.pinButtonDisabled]}>
       <SymbolView
         name={{ ios: pinned ? 'pin.fill' : 'pin', android: 'push_pin', web: 'push_pin' }}
         size={18}
         tintColor={themeColor(pinned ? '#D96B0B' : '#999999', mode, 'tintColor')}
       />
     </Pressable>
+  );
+}
+
+function PinnedEntryTile({
+  entry,
+  onUnpin,
+}: {
+  entry: PinnedBattleEntry;
+  onUnpin: (entry: PinnedBattleEntry, pinned: boolean) => Promise<void>;
+}) {
+  const styles = useThemedStyles(baseStyles);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState(false);
+
+  const unpin = async () => {
+    setPending(true);
+    setError(false);
+    try {
+      await onUnpin(entry, false);
+    } catch (caughtError) {
+      console.error('Failed to unpin battle entry from profile:', caughtError);
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <View style={styles.pinnedEntryTile}>
+      <View style={styles.pinnedEntryMediaFrame}>
+        <BattleMedia
+          mediaType={entry.mediaType}
+          source={entry.mediaUrl}
+          style={styles.pinnedEntryMedia}
+        />
+        <PinEntryButton
+          pinned
+          disabled={pending}
+          onPress={() => void unpin()}
+          style={styles.pinnedEntryPinButton}
+        />
+      </View>
+      <Text numberOfLines={2} style={styles.pinnedEntryTitle}>
+        {entry.battleTitle}
+      </Text>
+      {error && <Text style={styles.pinError}>{t('Couldn’t save pin')}</Text>}
+    </View>
   );
 }
 
@@ -2452,6 +2575,8 @@ function ProfileContent({
   currentUserId,
   tags,
   userAvatar,
+  pinnedEntries,
+  onTogglePinnedEntry,
   onPickAvatar,
   onRemoveAvatar,
   onOpenSettings,
@@ -2460,6 +2585,8 @@ function ProfileContent({
   currentUserId: string | null;
   tags: string;
   userAvatar?: string | null;
+  pinnedEntries: PinnedBattleEntry[];
+  onTogglePinnedEntry: (entry: PinnedBattleEntry, pinned: boolean) => Promise<void>;
   onPickAvatar: () => void;
   onRemoveAvatar: () => void;
   onOpenSettings: () => void;
@@ -2660,21 +2787,36 @@ function ProfileContent({
           style={styles.pinnedIcon}
         />
       </View>
-      <View style={styles.pinnedPhotosCard}>
-        <View style={styles.pinnedPhotosIconWrap}>
-          <SymbolView
-            accessibilityLabel={t('Photo collection')}
-            name={{ ios: 'photo.on.rectangle.angled', android: 'photo_library', web: 'photo_library' }}
-            size={28}
-            tintColor={themeColor('#F28C28', mode, 'tintColor')}
-            style={styles.pinnedPhotosIcon}
-          />
+      {pinnedEntries.length === 0 ? (
+        <View style={styles.pinnedPhotosCard}>
+          <View style={styles.pinnedPhotosIconWrap}>
+            <SymbolView
+              accessibilityLabel={t('Photo collection')}
+              name={{ ios: 'photo.on.rectangle.angled', android: 'photo_library', web: 'photo_library' }}
+              size={28}
+              tintColor={themeColor('#F28C28', mode, 'tintColor')}
+              style={styles.pinnedPhotosIcon}
+            />
+          </View>
+          <Text style={styles.pinnedPhotosTitle}>{t('Your best moments, on display')}</Text>
+          <Text style={styles.pinnedPhotosDescription}>
+            {t('Pin your favorite entry photos and videos here.')}
+          </Text>
         </View>
-        <Text style={styles.pinnedPhotosTitle}>{t('Your best moments, on display')}</Text>
-        <Text style={styles.pinnedPhotosDescription}>
-          {t('Pin your favorite entry photos here when they’re ready to share.')}
-        </Text>
-      </View>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.pinnedEntriesList}>
+          {pinnedEntries.map((entry) => (
+            <PinnedEntryTile
+              key={entry.id}
+              entry={entry}
+              onUnpin={onTogglePinnedEntry}
+            />
+          ))}
+        </ScrollView>
+      )}
     </ScrollView>
 
     <Modal
@@ -2899,6 +3041,14 @@ const baseStyles = StyleSheet.create({
     backgroundColor: '#171717',
     borderWidth: 1,
     borderColor: '#49321F',
+  },
+  pinButtonDisabled: {
+    opacity: 0.55,
+  },
+  pinError: {
+    marginTop: 4,
+    color: '#FF9B86',
+    fontSize: 11,
   },
   emptyMineCard: {
     alignItems: 'center',
@@ -3142,6 +3292,42 @@ const baseStyles = StyleSheet.create({
     borderColor: '#49321F',
     borderRadius: 24,
     backgroundColor: '#202020',
+  },
+  pinnedEntriesList: {
+    gap: 10,
+    paddingRight: 4,
+  },
+  pinnedEntryTile: {
+    width: 156,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: '#49321F',
+    borderRadius: 16,
+    backgroundColor: '#29231D',
+  },
+  pinnedEntryMediaFrame: {
+    position: 'relative',
+    width: '100%',
+    height: 100,
+    overflow: 'hidden',
+    borderRadius: 11,
+    backgroundColor: '#202020',
+  },
+  pinnedEntryMedia: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#202020',
+  },
+  pinnedEntryPinButton: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+  },
+  pinnedEntryTitle: {
+    marginTop: 7,
+    color: '#F3F0EB',
+    fontSize: 12,
+    fontWeight: '600',
   },
   pinnedPhotosIconWrap: {
     width: 52,
@@ -3653,14 +3839,30 @@ const baseStyles = StyleSheet.create({
     left: 12,
     right: 12,
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  battleHeroIdentity: {
+    flexShrink: 1,
+    gap: 5,
   },
   battleAuthorPillWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 1,
+  },
+  battleHeroTime: {
+    alignSelf: 'flex-start',
+    maxWidth: 250,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(23, 23, 23, 0.78)',
+    color: '#F3F0EB',
+    fontSize: 11,
+    fontWeight: '500',
   },
   battleAuthorAvatarRing: {
     zIndex: 2,
@@ -3858,11 +4060,21 @@ const baseStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#49321F',
   },
+  entryMediaFrame: {
+    position: 'relative',
+    width: '100%',
+    height: 120,
+  },
   entryMedia: {
     width: '100%',
     height: 120,
     borderRadius: 11,
     backgroundColor: '#202020',
+  },
+  entryPinButton: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
   },
   entryMediaFallback: {
     flex: 1,
@@ -3908,6 +4120,9 @@ const baseStyles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: '#33302C',
   },
+  voteChoiceDisabled: {
+    opacity: 0.55,
+  },
   likeSelected: {
     backgroundColor: '#F28C28',
   },
@@ -3922,37 +4137,25 @@ const baseStyles = StyleSheet.create({
   voteSelectedText: {
     color: '#171717',
   },
-  entryVoteCount: {
-    marginTop: 9,
-    color: '#F5A047',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  votingClosedText: {
-    marginTop: 2,
-    marginBottom: 6,
-    color: '#AAA39A',
-    fontSize: 12,
-  },
   voteError: {
     marginTop: 4,
     color: '#FF9B86',
     fontSize: 11,
   },
-  joinButton: {
-    minHeight: 44,
+  battleJoinButton: {
+    minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 12,
-    borderRadius: 22,
+    paddingHorizontal: 14,
+    borderRadius: 20,
     backgroundColor: '#F28C28',
   },
   joinedBattleButton: {
     backgroundColor: '#3A3530',
   },
-  joinButtonText: {
+  battleJoinButtonText: {
     color: '#171717',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
   joinedBattleButtonText: {
@@ -4044,11 +4247,6 @@ const baseStyles = StyleSheet.create({
     color: '#F3F0EB',
     fontSize: 13,
     fontWeight: '600',
-  },
-  battleFooterTime: {
-    color: '#AAA39A',
-    fontSize: 12,
-    fontWeight: '500',
   },
   battleMeta: {
     flexDirection: 'row',
