@@ -106,9 +106,7 @@ export default function WelcomeScreen() {
                 pressed && styles.pressedSignUpButton,
               ]}>
               {({ pressed }) => (
-                <Text style={[styles.signUpText, pressed && styles.pressedSignUpText]}>
-                  {t('Sign up')}
-                </Text>
+                <Text style={[styles.signUpText, pressed && styles.pressedSignUpText]}>{t('Sign up')}</Text>
               )}
             </Pressable>
             <Pressable
@@ -121,9 +119,7 @@ export default function WelcomeScreen() {
                 pressed && styles.pressedLogInButton,
               ]}>
               {({ pressed }) => (
-                <Text style={[styles.logInText, pressed && styles.pressedLogInText]}>
-                  {t('Log in')}
-                </Text>
+                <Text style={[styles.logInText, pressed && styles.pressedLogInText]}>{t('Log in')}</Text>
               )}
             </Pressable>
           </View>
