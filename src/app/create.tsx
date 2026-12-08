@@ -4,7 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { useFonts } from 'expo-font';
 import Slider from '@react-native-community/slider';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   Easing,
@@ -18,6 +18,7 @@ import Animated, {
 import Svg, { Path } from 'react-native-svg';
 
 import { BattleMedia, type BattleMediaType } from '@/components/battle-media';
+import { SoundPressable as Pressable } from '@/components/sound-pressable';
 import { createBattleWithEntry, saveCreatedBattle, type UserBattle } from '@/lib/battles';
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { useI18n } from '@/components/language-provider';

@@ -7,7 +7,8 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SoundPressable as Pressable } from '@/components/sound-pressable';
 
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { useI18n } from '@/components/language-provider';

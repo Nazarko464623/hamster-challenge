@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { SoundPressable as Pressable } from '@/components/sound-pressable';
 
 import { useThemedStyles } from '@/components/app-theme-provider';
 import { LANGUAGES, type Language } from '@/lib/i18n';
