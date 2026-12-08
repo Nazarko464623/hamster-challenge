@@ -13,7 +13,8 @@ import {
   DEFAULT_LANGUAGE,
   isLanguage,
   setCurrentLanguage,
-  t,
+  translateForLanguage,
+  type TranslationKey,
   type Language,
 } from '@/lib/i18n';
 
@@ -25,7 +26,7 @@ type LanguageContextValue = {
   /** False while the saved choice is being read from the phone. */
   ready: boolean;
   setLanguage: (language: Language) => Promise<void>;
-  t: typeof t;
+  t: (key: TranslationKey, params?: Record<string, string | number>) => string;
 };
 
 const storageKey = 'hamster-battle:language:v1';
@@ -74,10 +75,15 @@ export function LanguageProvider({ children }: PropsWithChildren) {
     }
   }, []);
 
+  const translate = useCallback(
+    (key: TranslationKey, params?: Record<string, string | number>) =>
+      translateForLanguage(language, key, params),
+    [language]
+  );
+
   const value = useMemo<LanguageContextValue>(
-    // A new `t` on every change makes components that list it as a dependency update too.
-    () => ({ language, chosen, ready, setLanguage, t: (key, params) => t(key, params) }),
-    [language, chosen, ready, setLanguage]
+    () => ({ language, chosen, ready, setLanguage, t: translate }),
+    [language, chosen, ready, setLanguage, translate]
   );
 
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
