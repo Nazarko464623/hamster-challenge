@@ -46,6 +46,9 @@ import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme
 import { BattleMedia } from '@/components/battle-media';
 import type { PickedMediaAsset } from '@/lib/media-upload';
 import { useI18n } from '@/components/language-provider';
+import { BanNotice, WarningNotice } from '@/components/ban-notice';
+import { ReportButton, ReportProvider, useReport } from '@/components/report-sheet';
+import { getMyStatus, type PlayerStatus } from '@/lib/moderation';
 import {
   BattleClosedError,
   BattleVoteLimitError,
@@ -145,6 +148,25 @@ export default function FeedScreen() {
   const displayName =
     savedDisplayName ??
     (typeof nickname === 'string' && nickname.trim() ? nickname.trim() : 'Player');
+
+  const loadBattles = useCallback(async () => {
+    const battles = await getSharedBattles(displayName);
+    const mineData = await getMineData(displayName);
+    const availableIds = new Set(battles.map((battle) => battle.id));
+    return {
+      battles,
+      pinnedIds: mineData.pinnedIds.filter((id) => availableIds.has(id)),
+      createdBattles: mineData.createdBattles.filter((battle) => availableIds.has(battle.id)),
+    };
+  }, [displayName]);
+  const applyBattleSnapshot = useCallback(
+    (snapshot: Awaited<ReturnType<typeof loadBattles>>) => {
+      setSharedBattles(snapshot.battles);
+      setPinnedBattleIds(snapshot.pinnedIds);
+      setCreatedBattles(snapshot.createdBattles);
+    },
+    []
+  );
 
   useEffect(() => {
     let active = true;
@@ -257,21 +279,47 @@ export default function FeedScreen() {
 
     void loadUserState();
 
-    getMineData(displayName).then((data) => {
+    void loadBattles()
+      .then((snapshot) => {
+        if (active) {
+          applyBattleSnapshot(snapshot);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('Failed to load battles:', error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [applyBattleSnapshot, displayName, loadBattles, nickname, savedDisplayName]);
+
+  // Bans and warnings from moderators (SCRUM-66).
+  const [playerStatus, setPlayerStatus] = useState<PlayerStatus>({ ban: null, warnings: [] });
+  useEffect(() => {
+    if (!currentUserId) {
+      return;
+    }
+    let active = true;
+    getMyStatus(currentUserId).then((status) => {
       if (active) {
-        setPinnedBattleIds(data.pinnedIds);
-        setCreatedBattles(data.createdBattles);
-      }
-    });
-    getSharedBattles().then((battles) => {
-      if (active) {
-        setSharedBattles(battles);
+        setPlayerStatus(status);
       }
     });
     return () => {
       active = false;
     };
-  }, [displayName, nickname, savedDisplayName]);
+  }, [currentUserId]);
+
+  // Reload after a report or a block (SCRUM-65): reported and blocked content disappears.
+  const [contentVersion, setContentVersion] = useState(0);
+  const reloadAfterModeration = useCallback(() => {
+    setContentVersion((version) => version + 1);
+    void loadBattles()
+      .then(applyBattleSnapshot)
+      .catch((error: unknown) => {
+        console.error('Failed to refresh battles:', error);
+      });
+  }, [applyBattleSnapshot, loadBattles]);
 
   const handlePickAvatar = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -399,9 +447,28 @@ export default function FeedScreen() {
     setSharedBattles((current) => current.map(updateEntries));
   };
 
+  if (playerStatus.ban) {
+    return (
+      <View style={styles.screen}>
+        <StatusBar hidden />
+        <BanNotice ban={playerStatus.ban} />
+      </View>
+    );
+  }
+
   return (
+    <ReportProvider onChanged={reloadAfterModeration}>
     <View style={styles.screen}>
       <StatusBar hidden />
+      <WarningNotice
+        warnings={playerStatus.warnings}
+        onSeen={(id) =>
+          setPlayerStatus((status) => ({
+            ...status,
+            warnings: status.warnings.filter((warning) => warning.id !== id),
+          }))
+        }
+      />
 
       {activeTab === 'challenges' ? (
         <LeaderboardContent
@@ -410,7 +477,7 @@ export default function FeedScreen() {
           currentUserId={currentUserId}
         />
       ) : activeTab === 'messages' ? (
-        <ChatContent displayName={displayName} userAvatar={userAvatar} />
+        <ChatContent displayName={displayName} userAvatar={userAvatar} refreshKey={contentVersion} />
       ) : activeTab === 'profile' ? (
         showSettings ? (
           <PlayerSettings
@@ -486,6 +553,7 @@ export default function FeedScreen() {
         })}
       </View>
     </View>
+    </ReportProvider>
   );
 }
 
@@ -816,6 +884,9 @@ function HomeContent({
   const createdAndSharedBattles = dedupeBattles([...createdBattles, ...sharedBattles]);
   const userLiveBattles = createdAndSharedBattles.filter((battle) => isBattleLive(battle, now));
   const userEndedBattles = createdAndSharedBattles.filter((battle) => !isBattleLive(battle, now));
+  const endedBattlesWithWinner = userEndedBattles.filter(
+    (battle) => getBattleWinners(battle.entries ?? []).length > 0
+  );
   const allLiveBattles = userLiveBattles;
   const visibleLiveBattles =
     selectedCategory === 'All'
@@ -825,7 +896,13 @@ function HomeContent({
     (battle) => pinnedBattleIds.includes(battle.id)
   );
   const mineEndedBattles = userEndedBattles.filter((battle) => pinnedBattleIds.includes(battle.id));
-  const mineBattlesCount = mineLiveBattles.length + mineEndedBattles.length + createdBattles.length;
+  const mineBattles = dedupeBattles([...mineLiveBattles, ...mineEndedBattles, ...createdBattles]);
+  const visibleBattles =
+    status === 'live'
+      ? visibleLiveBattles
+      : status === 'ended'
+        ? endedBattlesWithWinner
+        : mineBattles;
 
   const chooseParticipationArtwork = async (source: 'camera' | 'gallery') => {
     if (!participationBattle) {
@@ -962,97 +1039,25 @@ function HomeContent({
         </ScrollView>
       )}
 
-      {status === 'live' && visibleLiveBattles.map((battle) => (
-        <BattleCard
-          key={battle.id}
-          battle={battle}
-          now={now}
-          pinned={pinnedBattleIds.includes(battle.id)}
-          displayName={displayName}
-          currentUserId={currentUserId}
-          userAvatar={userAvatar}
-          onTogglePin={onTogglePin}
-          onPressJoin={(selectedBattle) => {
-            setParticipationError(null);
-            setParticipationBattle(selectedBattle);
-          }}
-          onCloseEntries={handleCloseEntries}
-          onSetEntryVote={onSetEntryVote}
-        />
-      ))}
-      {status === 'live' && visibleLiveBattles.length === 0 && (
+      {status === 'live' && visibleBattles.length === 0 && (
         <View style={styles.emptyMineCard}>
           <Text style={styles.emptyMineTitle}>{t('No live battles')}</Text>
           <Text style={styles.emptyMineText}>{t('Create a battle or check back later.')}</Text>
         </View>
       )}
-      {status === 'ended' && userEndedBattles.length === 0 && (
+      {status === 'ended' && visibleBattles.length === 0 && (
         <View style={styles.emptyMineCard}>
           <Text style={styles.emptyMineTitle}>{t('No completed battles')}</Text>
-          <Text style={styles.emptyMineText}>{t('Final results will appear here after voting closes.')}</Text>
+          <Text style={styles.emptyMineText}>{t('No ended battles with a winner yet.')}</Text>
         </View>
       )}
-      {status === 'ended' && userEndedBattles.map((battle) => (
-        <BattleCard
-          key={battle.id}
-          battle={battle}
-          now={now}
-          pinned={pinnedBattleIds.includes(battle.id)}
-          displayName={displayName}
-          currentUserId={currentUserId}
-          userAvatar={userAvatar}
-          onTogglePin={onTogglePin}
-          onPressJoin={(selectedBattle) => {
-            setParticipationError(null);
-            setParticipationBattle(selectedBattle);
-          }}
-          onCloseEntries={handleCloseEntries}
-          onSetEntryVote={onSetEntryVote}
-        />
-      ))}
-      {status === 'mine' && mineBattlesCount === 0 && (
+      {status === 'mine' && visibleBattles.length === 0 && (
         <View style={styles.emptyMineCard}>
           <Text style={styles.emptyMineTitle}>{t('Your Mine is empty')}</Text>
           <Text style={styles.emptyMineText}>{t('Pin battles you want to find quickly, or create your own.')}</Text>
         </View>
       )}
-      {status === 'mine' && mineLiveBattles.map((battle) => (
-        <BattleCard
-          key={battle.id}
-          battle={battle}
-          now={now}
-          pinned
-          displayName={displayName}
-          currentUserId={currentUserId}
-          userAvatar={userAvatar}
-          onTogglePin={onTogglePin}
-          onPressJoin={(selectedBattle) => {
-            setParticipationError(null);
-            setParticipationBattle(selectedBattle);
-          }}
-          onCloseEntries={handleCloseEntries}
-          onSetEntryVote={onSetEntryVote}
-        />
-      ))}
-      {status === 'mine' && mineEndedBattles.map((battle) => (
-        <BattleCard
-          key={battle.id}
-          battle={battle}
-          now={now}
-          pinned
-          displayName={displayName}
-          currentUserId={currentUserId}
-          userAvatar={userAvatar}
-          onTogglePin={onTogglePin}
-          onPressJoin={(selectedBattle) => {
-            setParticipationError(null);
-            setParticipationBattle(selectedBattle);
-          }}
-          onCloseEntries={handleCloseEntries}
-          onSetEntryVote={onSetEntryVote}
-        />
-      ))}
-      {status === 'mine' && createdBattles.map((battle) => (
+      {visibleBattles.map((battle) => (
         <BattleCard
           key={battle.id}
           battle={battle}
@@ -1170,7 +1175,6 @@ function BattleEntries({
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
   const [voteLimitNotice, setVoteLimitNotice] = useState<string | null>(null);
-  const visibleEntries = entries.slice(0, 4);
   const hasVotableEntries =
     votingOpen && entries.some((item) => !item.isMine && !item.id.startsWith('local-'));
   const likedEntry = entries.find((item) => item.myVote === 'like') ?? null;
@@ -1232,7 +1236,7 @@ function BattleEntries({
         horizontal
         contentContainerStyle={styles.entriesList}
         showsHorizontalScrollIndicator={false}>
-        {visibleEntries.map((entry) => (
+        {entries.map((entry) => (
           <BattleEntryCard
             key={entry.id}
             entry={entry}
@@ -1244,9 +1248,6 @@ function BattleEntries({
           />
         ))}
       </ScrollView>
-      {entries.length > visibleEntries.length && (
-        <Text style={styles.moreEntriesText}>{t('Showing {count} recent entries', { count: visibleEntries.length })}</Text>
-      )}
     </View>
   );
 }
@@ -1271,6 +1272,7 @@ function BattleEntryCard({
   const [votePending, setVotePending] = useState(false);
   const [voteErrorMessage, setVoteErrorMessage] = useState<string | null>(null);
   const canVote = votingOpen && !entry.isMine && !entry.id.startsWith('local-');
+  const report = useReport();
 
   const setVote = async (vote: BattleVoteType) => {
     if ((vote === 'like' && likeBlocked) || (vote === 'dislike' && dislikeBlocked)) {
@@ -1318,9 +1320,26 @@ function BattleEntryCard({
         source={entry.mediaUrl}
         style={styles.entryMedia}
       />
-      <Text numberOfLines={1} style={[styles.entryCreator, !votingOpen && styles.entryCreatorOpen]}>
-        {entry.creator}
-      </Text>
+      <View style={[styles.entryCreatorRow, !votingOpen && styles.entryCreatorOpen]}>
+        <Text numberOfLines={1} style={[styles.entryCreator, styles.entryCreatorName]}>
+          {entry.creator}
+        </Text>
+        {!entry.isMine && entry.creatorId ? (
+          <View style={styles.entryReportAction}>
+            <ReportButton
+              label={t('Report the entry by {name}', { name: entry.creator })}
+              onPress={() =>
+                report({
+                  contentType: 'entry',
+                  contentId: entry.id,
+                  targetUserId: entry.creatorId,
+                  targetName: entry.creator,
+                })
+              }
+            />
+          </View>
+        ) : null}
+      </View>
       {votingOpen && canVote ? (
         <View style={styles.voteChoices}>
           <Pressable
@@ -1452,6 +1471,7 @@ function BattleCard({
   const [confirmingClose, setConfirmingClose] = useState(false);
   const [closingEntries, setClosingEntries] = useState(false);
   const [closeEntriesError, setCloseEntriesError] = useState<string | null>(null);
+  const report = useReport();
 
   const stage = getBattleStatus(battle, now);
   const battleOwner =
@@ -1580,7 +1600,23 @@ function BattleCard({
             </View>
           </View>
 
-          <PinButton pinned={pinned} onPress={() => onTogglePin(battle.id, !pinned)} />
+          <View style={styles.battleHeroActions}>
+            {battle.ownerId && battle.owner !== displayName ? (
+              <ReportButton
+                onMedia
+                label={t('Report the battle {title}', { title: battle.title })}
+                onPress={() =>
+                  report({
+                    contentType: 'battle',
+                    contentId: battle.id,
+                    targetUserId: battle.ownerId,
+                    targetName: battleOwner,
+                  })
+                }
+              />
+            ) : null}
+            <PinButton pinned={pinned} onPress={() => onTogglePin(battle.id, !pinned)} />
+          </View>
         </View>
 
         <View style={styles.battleHeroBottomRow}>
@@ -1893,9 +1929,11 @@ function PeriodButton({
 function ChatContent({
   displayName,
   userAvatar,
+  refreshKey = 0,
 }: {
   displayName: string;
   userAvatar?: string | null;
+  refreshKey?: number;
 }) {
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
@@ -2043,6 +2081,35 @@ function ChatContent({
   }, [refreshMessagingData, selectedChatId, userId]);
 
   const selectedConversation = contacts.find((contact) => contact.id === selectedChatId);
+  const report = useReport();
+
+  // After a report or a block (SCRUM-65): reload, and leave a chat with a player who is now blocked.
+  const lastRefreshKey = useRef(refreshKey);
+  useEffect(() => {
+    if (lastRefreshKey.current === refreshKey) {
+      return;
+    }
+    lastRefreshKey.current = refreshKey;
+    void refreshMessagingData();
+    const openChatId = selectedChatIdRef.current;
+    if (openChatId && userId) {
+      getDirectMessages(userId, openChatId)
+        .then((nextMessages) => {
+          if (selectedChatIdRef.current === openChatId) {
+            setMessages(nextMessages);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [refreshKey, refreshMessagingData, userId]);
+
+  useEffect(() => {
+    if (selectedChatId && !loading && contacts.length > 0 && !contacts.some((c) => c.id === selectedChatId)) {
+      selectedChatIdRef.current = null;
+      setSelectedChatId(null);
+      setMessages([]);
+    }
+  }, [contacts, loading, selectedChatId]);
 
   const sendMessage = async () => {
     const text = draft.trim();
@@ -2105,7 +2172,22 @@ function ChatContent({
                 <Text style={styles.chatOnline}>{t('Direct messages')}</Text>
               </View>
             </View>
-            <UserAvatar name={displayName} uri={activeAvatar} size={36} />
+            <View style={styles.chatHeaderActions}>
+              <ReportButton
+                label={t('Report or block {name}', { name: conversationName })}
+                onPress={() =>
+                  report(
+                    {
+                      contentType: 'profile',
+                      targetUserId: selectedChatId,
+                      targetName: conversationName,
+                    },
+                    ['profile', 'avatar']
+                  )
+                }
+              />
+              <UserAvatar name={displayName} uri={activeAvatar} size={36} />
+            </View>
           </View>
 
           <ScrollView
@@ -2139,7 +2221,18 @@ function ChatContent({
                       style={{ marginRight: 8, alignSelf: 'flex-end', marginBottom: 2 }}
                     />
                   ) : null}
-                  <View
+                  <Pressable
+                    accessibilityHint={outgoing ? undefined : t('Long press to report this message')}
+                    delayLongPress={450}
+                    disabled={outgoing}
+                    onLongPress={() =>
+                      report({
+                        contentType: 'message',
+                        contentId: message.id,
+                        targetUserId: message.senderId,
+                        targetName: conversationName,
+                      })
+                    }
                     style={[
                       styles.messageBubble,
                       outgoing ? styles.outgoingMessageBubble : styles.incomingMessageBubble,
@@ -2158,7 +2251,7 @@ function ChatContent({
                       ]}>
                       {formatChatTime(message.createdAt)}
                     </Text>
-                  </View>
+                  </Pressable>
                   {outgoing ? (
                     <UserAvatar
                       name={displayName}
@@ -3682,6 +3775,11 @@ const baseStyles = StyleSheet.create({
     borderRadius: 56,
     backgroundColor: '#3A2919',
   },
+  battleHeroActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   battleHeroTopRow: {
     position: 'absolute',
     top: 12,
@@ -3921,6 +4019,23 @@ const baseStyles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '500',
   },
+  entryCreatorRow: {
+    position: 'relative',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+    minHeight: 24,
+  },
+  entryCreatorName: {
+    flex: 1,
+    marginTop: 0,
+    paddingHorizontal: 24,
+  },
+  entryReportAction: {
+    position: 'absolute',
+    right: 0,
+  },
   entryCreator: {
     marginTop: 8,
     color: '#F3F0EB',
@@ -4023,11 +4138,6 @@ const baseStyles = StyleSheet.create({
   voteError: {
     marginTop: 4,
     color: '#FF9B86',
-    fontSize: 11,
-  },
-  moreEntriesText: {
-    marginTop: 6,
-    color: '#AAA39A',
     fontSize: 11,
   },
   joinButton: {
@@ -4414,6 +4524,11 @@ const baseStyles = StyleSheet.create({
     paddingHorizontal: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#F2E3D0',
+  },
+  chatHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   chatHeaderLeft: {
     flex: 1,

@@ -4,9 +4,9 @@
 
 import type { Language } from '@/lib/i18n';
 
-export const LEGAL_VERSION = '2026-11-17';
-export const LEGAL_UPDATED = '17 November 2026';
-export const LEGAL_UPDATED_UK = '17 листопада 2026';
+export const LEGAL_VERSION = '2026-12-07';
+export const LEGAL_UPDATED = '7 December 2026';
+export const LEGAL_UPDATED_UK = '7 грудня 2026';
 export const PROJECT_URL = 'https://github.com/Nazarko464623/hamster-challenge';
 
 export type LegalSection = {
@@ -68,6 +68,7 @@ export const TERMS_OF_USE: LegalDocument = {
       title: '6. Breaking the rules',
       paragraphs: [
         'The team may remove content and limit or delete accounts that break these Terms, without prior notice.',
+        'Players can report content and block other players. Moderators review reports and can give a warning, or ban an account for 24 hours, 7 days or for good. Content reported as 18+ is hidden at once, and an account reported for 18+ content by several players is blocked automatically until a moderator reviews it.',
       ],
     },
     {
@@ -107,6 +108,8 @@ export const PRIVACY_POLICY: LegalDocument = {
         'To run battles: show entries, count votes and decide winners.',
         'To deliver messages between players.',
         'To keep the app safe and to remove content that breaks the Terms of Use.',
+        'Moderation: the app keeps a log of actions (for example "created a battle", "voted", "sent a message to a player", "reported", "blocked"). The log never contains the text of your messages. Only the team’s moderators can see it, and it is kept for 90 days.',
+        'Reports: when you report something, moderators see your nickname, the report and the reported content. A reported direct message becomes visible to moderators; other messages do not.',
       ],
     },
     {
@@ -121,12 +124,13 @@ export const PRIVACY_POLICY: LegalDocument = {
       title: '4. How long we keep it',
       paragraphs: [
         'We keep your data while your account exists. When an account is deleted, its profile, entries, votes and messages are deleted too.',
+        'The moderation log is kept for 90 days. Warnings and bans are kept while the account exists.',
       ],
     },
     {
       title: '5. Your rights',
       paragraphs: [
-        'You can ask to see the data we have about you, to correct it, or to delete your account and all its data.',
+        'You can ask to see the data we have about you or to correct it. You can delete your account and all its data yourself in Settings → Delete account.',
         'You can change your nickname at any time in Settings.',
         `To use these rights, contact the team: ${PROJECT_URL}`,
       ],
@@ -197,6 +201,7 @@ export const TERMS_OF_USE_UK: LegalDocument = {
       title: '6. Порушення правил',
       paragraphs: [
         'Команда може видаляти вміст і обмежувати або видаляти акаунти, що порушують ці Умови, без попередження.',
+        'Гравці можуть скаржитися на вміст і блокувати інших гравців. Модератори розглядають скарги і можуть винести попередження або заблокувати акаунт на 24 години, 7 днів чи назавжди. Вміст зі скаргою «18+» ховається одразу, а акаунт, на який через 18+ поскаржилися кілька гравців, блокується автоматично до перевірки модератором.',
       ],
     },
     {
@@ -236,6 +241,8 @@ export const PRIVACY_POLICY_UK: LegalDocument = {
         'Щоб проводити батли: показувати роботи, рахувати голоси і визначати переможців.',
         'Щоб доставляти повідомлення між гравцями.',
         'Щоб застосунок був безпечним і щоб видаляти вміст, який порушує Умови використання.',
+        'Модерація: застосунок веде журнал дій (наприклад, «створив батл», «проголосував», «написав гравцю», «поскаржився», «заблокував»). Текст ваших повідомлень у журнал не потрапляє. Журнал бачать лише модератори команди, і він зберігається 90 днів.',
+        'Скарги: коли ви скаржитеся, модератори бачать ваш нікнейм, скаргу і вміст, на який скаржилися. Особисте повідомлення, на яке поскаржилися, стає видимим для модераторів; інші повідомлення ні.',
       ],
     },
     {
@@ -250,12 +257,13 @@ export const PRIVACY_POLICY_UK: LegalDocument = {
       title: '4. Як довго ми їх зберігаємо',
       paragraphs: [
         'Ми зберігаємо ваші дані, поки існує ваш акаунт. Коли акаунт видаляється, разом із ним видаляються профіль, роботи, голоси і повідомлення.',
+        'Журнал модерації зберігається 90 днів. Попередження і бани зберігаються, поки існує акаунт.',
       ],
     },
     {
       title: '5. Ваші права',
       paragraphs: [
-        'Ви можете попросити показати дані, які ми маємо про вас, виправити їх або видалити ваш акаунт разом з усіма даними.',
+        'Ви можете попросити показати дані, які ми маємо про вас, або виправити їх. Видалити акаунт разом з усіма даними можна самостійно: Налаштування → Видалити акаунт.',
         'Нікнейм можна змінити будь-коли в Налаштуваннях.',
         `Щоб скористатися цими правами, зверніться до команди: ${PROJECT_URL}`,
       ],

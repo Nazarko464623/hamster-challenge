@@ -462,6 +462,16 @@ export function AuthScreen({ mode }: AuthScreenProps) {
                 onChangeText={updateField('password')}
                 value={fields.password}
               />
+              <Pressable
+                accessibilityRole="link"
+                hitSlop={6}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  router.push({ pathname: '/forgot-password', params: { email: fields.email.trim() } });
+                }}
+                style={({ pressed }) => [styles.forgotLink, pressed && styles.pressed]}>
+                <Text style={styles.forgotLinkText}>{t('forgot password?')}</Text>
+              </Pressable>
               {authMessage ? (
                 <Text
                   accessibilityLiveRegion="polite"
@@ -721,6 +731,16 @@ const baseStyles = StyleSheet.create({
     fontSize: 32,
     fontWeight: '300',
     lineHeight: 34,
+  },
+  forgotLink: {
+    alignSelf: 'flex-end',
+    marginTop: -14,
+    marginRight: 8,
+  },
+  forgotLinkText: {
+    color: '#F28C28',
+    fontSize: 14,
+    textDecorationLine: 'underline',
   },
   pressed: {
     opacity: 0.7,

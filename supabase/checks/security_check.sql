@@ -35,7 +35,7 @@ begin
   select 'Structure', 'RLS is on for ' || t,
          case when c.relrowsecurity then 'PASS' else 'FAIL' end,
          case when c.relrowsecurity then '' else 'row level security is disabled' end
-  from unnest(array['profiles', 'messages', 'battles', 'battle_entries', 'battle_entry_votes']) as t
+  from unnest(array['profiles', 'messages', 'battles', 'battle_entries', 'battle_entry_votes', 'content_reports', 'player_blocks', 'moderators', 'player_sanctions', 'activity_log']) as t
   left join pg_class c on c.relname = t and c.relnamespace = 'public'::regnamespace;
 
   insert into security_check(area, check_name, result, details)
@@ -47,6 +47,7 @@ begin
     ('battles_with_status', to_regclass('public.battles_with_status') is not null),
     ('enforce_rate_limit()', exists (select 1 from pg_proc where proname = 'enforce_rate_limit')),
     ('is_safe_storage_path()', exists (select 1 from pg_proc where proname = 'is_safe_storage_path')),
+    ('is_own_avatar_url()', exists (select 1 from pg_proc where proname = 'is_own_avatar_url')),
     ('close_battle_entries()', exists (select 1 from pg_proc where proname = 'close_battle_entries'))
   ) as v(o, ok);
 
@@ -58,6 +59,7 @@ begin
     'prepare_new_battle',
     'check_new_battle_entry',
     'check_new_message',
+    'check_avatar_url',
     'enforce_battle_vote_limit'
   ]) as tg;
 
@@ -302,6 +304,100 @@ begin
         results := results || array['Votes', 'Voting closes after 24 hours', 'PASS', ''];
       end;
     end if;
+
+    -- avatar links (SCRUM-62), saved the way Supabase Auth saves a player's user data
+    execute 'reset role';
+
+    update auth.users
+    set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb)
+      || jsonb_build_object('avatar_url', 'https://tracker.example.com/pixel.gif')
+    where id = u1;
+    results := results || array['Avatars', 'Avatar cannot be a link to another website',
+      case when (select raw_user_meta_data ->> 'avatar_url' from auth.users where id = u1) is null
+           then 'PASS' else 'FAIL' end, ''];
+
+    update auth.users
+    set raw_user_meta_data = raw_user_meta_data
+      || jsonb_build_object('avatar_url', url_prefix || u2::text || '/avatars/security-check.jpg')
+    where id = u1;
+    results := results || array['Avatars', 'Avatar cannot be another player''s photo',
+      case when (select raw_user_meta_data ->> 'avatar_url' from auth.users where id = u1) is null
+           then 'PASS' else 'FAIL' end, ''];
+
+    update auth.users
+    set raw_user_meta_data = raw_user_meta_data
+      || jsonb_build_object('avatar_url', url_prefix || u1::text || '/avatars/../entries/security-check.jpg')
+    where id = u1;
+    results := results || array['Avatars', 'Avatar link cannot contain ../',
+      case when (select raw_user_meta_data ->> 'avatar_url' from auth.users where id = u1) is null
+           then 'PASS' else 'FAIL' end, ''];
+
+    update auth.users
+    set raw_user_meta_data = raw_user_meta_data
+      || jsonb_build_object('avatar_url', url_prefix || u1::text || '/avatars/security-check.jpg')
+    where id = u1;
+    results := results || array['Avatars', 'Player can set their own uploaded avatar',
+      case when (select raw_user_meta_data ->> 'avatar_url' from auth.users where id = u1)
+                = url_prefix || u1::text || '/avatars/security-check.jpg'
+           then 'PASS' else 'FAIL' end, ''];
+
+    -- reports and blocks (SCRUM-65)
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', u2, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', u2::text, true);
+    execute 'set local role authenticated';
+    begin
+      insert into public.player_blocks (blocked_id) values (u1);
+      results := results || array['Blocks', 'Player can block another player', 'PASS', ''];
+    exception when others then
+      results := results || array['Blocks', 'Player can block another player', 'FAIL', sqlerrm];
+    end;
+
+    execute 'reset role';
+    perform set_config('request.jwt.claims', json_build_object('sub', u1, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', u1::text, true);
+    execute 'set local role authenticated';
+    begin
+      insert into public.messages (sender_id, recipient_id, body) values (u1, u2, 'security check');
+      results := results || array['Blocks', 'Blocked player cannot send messages', 'FAIL', 'message was sent'];
+    exception when others then
+      results := results || array['Blocks', 'Blocked player cannot send messages', 'PASS', ''];
+    end;
+
+    begin
+      insert into public.content_reports (content_type, target_user_id, reason) values ('profile', u1, 'spam');
+      results := results || array['Reports', 'Player cannot report themselves', 'FAIL', 'report was accepted'];
+    exception when others then
+      results := results || array['Reports', 'Player cannot report themselves', 'PASS', ''];
+    end;
+
+    begin
+      insert into public.content_reports (content_type, target_user_id, reason) values ('profile', u2, 'spam');
+      results := results || array['Reports', 'Player can report another player',
+        case when exists (select 1 from public.content_reports where reporter_id = u1 and target_user_id = u2)
+             then 'PASS' else 'FAIL' end, ''];
+    exception when others then
+      results := results || array['Reports', 'Player can report another player', 'FAIL', sqlerrm];
+    end;
+
+    -- moderation (SCRUM-66): ordinary players cannot read the log or punish anyone
+    begin
+      perform 1 from public.get_activity();
+      results := results || array['Moderation', 'Players cannot read the activity log', 'FAIL', 'log was returned'];
+    exception when others then
+      results := results || array['Moderation', 'Players cannot read the activity log',
+        case when public.is_moderator() then 'SKIP' else 'PASS' end,
+        case when public.is_moderator() then 'first player is a moderator' else '' end];
+    end;
+
+    begin
+      perform public.punish_player(u2, 'ban_forever', 'security check');
+      results := results || array['Moderation', 'Players cannot ban others',
+        case when public.is_moderator() then 'SKIP' else 'FAIL' end,
+        case when public.is_moderator() then 'first player is a moderator' else 'ban was accepted' end];
+    exception when others then
+      results := results || array['Moderation', 'Players cannot ban others', 'PASS', ''];
+    end;
 
     -- throw everything away
     raise exception using errcode = 'P0X01', message = 'rollback security check data';

@@ -115,6 +115,7 @@ export class BattleVoteLimitError extends Error {
 export type UserBattle = {
   id: string;
   owner: string;
+  /** Account id of the owner (shared battles only), used for reports. */
   ownerId?: string;
   title: string;
   category: string;
@@ -136,6 +137,8 @@ export type UserBattle = {
 export type UserBattleEntry = {
   id: string;
   creator: string;
+  /** Account id of the author (shared battles only), used for reports. */
+  creatorId?: string;
   isMine?: boolean;
   mediaUrl: string;
   mediaType: BattleMediaType;
@@ -483,7 +486,7 @@ export async function createBattleWithEntry(input: CreateBattleInput): Promise<U
   };
 }
 
-export async function getSharedBattles(): Promise<UserBattle[]> {
+export async function getSharedBattles(userCacheKey: string): Promise<UserBattle[]> {
   const localBattles = await readLocalBattles();
   const { data: sessionData } = await supabase.auth.getSession();
   const userId = sessionData.session?.user.id;
@@ -532,6 +535,7 @@ export async function getSharedBattles(): Promise<UserBattle[]> {
       return {
         id: entry.id,
         creator: creator?.nickname ?? 'Player',
+        creatorId: entry.creator_id,
         isMine: entry.creator_id === userId,
         mediaUrl: entry.artwork_url,
         mediaType: entry.media_type === 'video' ? 'video' : 'image',
@@ -564,7 +568,22 @@ export async function getSharedBattles(): Promise<UserBattle[]> {
     };
   });
   const remoteIds = new Set(remoteBattles.map((battle) => battle.id));
-  return [...remoteBattles, ...localBattles.filter((battle) => !remoteIds.has(battle.id))];
+  try {
+    const mineData = await readMineData(userCacheKey);
+    await writeMineData(userCacheKey, {
+      pinnedIds: mineData.pinnedIds.filter((id) => remoteIds.has(id)),
+      createdBattles: mineData.createdBattles.filter((battle) => remoteIds.has(battle.id)),
+    });
+    const remainingLocalBattles = localBattles.filter((battle) => remoteIds.has(battle.id));
+    if (remainingLocalBattles.length === 0) {
+      await AsyncStorage.removeItem(localBattlesKey);
+    } else {
+      await AsyncStorage.setItem(localBattlesKey, JSON.stringify(remainingLocalBattles));
+    }
+  } catch (error) {
+    console.error('Failed to remove stale local battles:', error);
+  }
+  return remoteBattles;
 }
 
 export async function setBattleEntryVote(entryId: string, vote: BattleVoteType | null) {

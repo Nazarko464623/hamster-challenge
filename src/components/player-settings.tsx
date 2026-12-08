@@ -13,7 +13,9 @@ import {
   type SwitchProps,
 } from 'react-native';
 
+import { deleteMyAccount } from '@/lib/account';
 import { renameMineData } from '@/lib/battles';
+import { getBlockedPlayers, isModerator, unblockPlayer, type BlockedPlayer } from '@/lib/moderation';
 import {
   formatProfileTags,
   getPlayerPreferences,
@@ -60,12 +62,51 @@ export function PlayerSettings({
   const [tagsMessage, setTagsMessage] = useState('');
   const [settingsMessage, setSettingsMessage] = useState('');
   const [logoutMessage, setLogoutMessage] = useState('');
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteMessage, setDeleteMessage] = useState('');
+  const [blockedPlayers, setBlockedPlayers] = useState<BlockedPlayer[]>([]);
+  const [unblockingId, setUnblockingId] = useState<string | null>(null);
+  const [moderator, setModerator] = useState(false);
   const [appearanceMessage, setAppearanceMessage] = useState('');
   const preferencesRef = useRef({
     notificationsEnabled: true,
     soundEnabled: true,
   });
   const preferenceSaveQueue = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    let active = true;
+    isModerator().then((value) => {
+      if (active) {
+        setModerator(value);
+      }
+    });
+    getBlockedPlayers()
+      .then((players) => {
+        if (active) {
+          setBlockedPlayers(players);
+        }
+      })
+      .catch(() => {
+        // blocks are not set up on this database yet
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const unblock = async (player: BlockedPlayer) => {
+    setUnblockingId(player.id);
+    try {
+      await unblockPlayer(player.id);
+      setBlockedPlayers((current) => current.filter((item) => item.id !== player.id));
+    } catch (error) {
+      console.error('Failed to unblock player:', error);
+    } finally {
+      setUnblockingId(null);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -218,6 +259,20 @@ export function PlayerSettings({
       setTagsMessage(t('Could not save your profile tags. Please try again.'));
     } finally {
       setSavingTags(false);
+    }
+  };
+
+  const deleteAccount = async () => {
+    setDeletingAccount(true);
+    setDeleteMessage('');
+    try {
+      await deleteMyAccount();
+      router.replace('/');
+    } catch (error) {
+      console.error('Failed to delete account:', error);
+      setDeleteMessage(t('Could not delete the account. Check your connection and try again.'));
+    } finally {
+      setDeletingAccount(false);
     }
   };
 
@@ -401,6 +456,43 @@ export function PlayerSettings({
         </View>
       </View>
 
+      {moderator ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('Moderation')}
+          onPress={() => router.push('/moderation')}
+          style={({ pressed }) => [styles.moderationButton, pressed && styles.pressed]}>
+          <Text style={styles.moderationButtonText}>🛡 {t('Moderation')}</Text>
+          <Text style={styles.preferenceDescription}>{t('Reports, activity log and bans')}</Text>
+        </Pressable>
+      ) : null}
+
+      {blockedPlayers.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>{t('Blocked players')}</Text>
+          <View style={styles.preferencesCard}>
+            {blockedPlayers.map((player, index) => (
+              <View key={player.id}>
+                {index > 0 ? <View style={styles.divider} /> : null}
+                <View style={styles.blockedRow}>
+                  <Text numberOfLines={1} style={styles.blockedName}>
+                    {player.nickname}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Unblock {name}', { name: player.nickname })}
+                    disabled={unblockingId === player.id}
+                    onPress={() => void unblock(player)}
+                    style={({ pressed }) => [styles.unblockButton, pressed && styles.pressed]}>
+                    <Text style={styles.unblockText}>{t('Unblock')}</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('Log out')}
@@ -416,6 +508,47 @@ export function PlayerSettings({
         <Text style={styles.logoutText}>{signingOut ? t('Logging out…') : t('Log out')}</Text>
       </Pressable>
       {logoutMessage ? <Text style={styles.logoutMessage}>{logoutMessage}</Text> : null}
+
+      <View style={styles.deleteSection}>
+        {confirmingDelete ? (
+          <View style={styles.deleteCard}>
+            <Text style={styles.deleteTitle}>{t('Delete your account?')}</Text>
+            <Text style={styles.deleteText}>
+              {t('Your profile, battles, entries, votes, messages and photos will be deleted forever. This cannot be undone.')}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Yes, delete forever')}
+              disabled={deletingAccount}
+              onPress={deleteAccount}
+              style={({ pressed }) => [styles.deleteConfirmButton, (pressed || deletingAccount) && styles.pressed]}>
+              <Text style={styles.deleteConfirmText}>
+                {deletingAccount ? t('Deleting…') : t('Yes, delete forever')}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={deletingAccount}
+              onPress={() => {
+                setConfirmingDelete(false);
+                setDeleteMessage('');
+              }}
+              style={({ pressed }) => [styles.deleteCancelButton, pressed && styles.pressed]}>
+              <Text style={styles.deleteCancelText}>{t('Cancel')}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('Delete account')}
+            onPress={() => setConfirmingDelete(true)}
+            hitSlop={6}
+            style={({ pressed }) => [styles.deleteLink, pressed && styles.pressed]}>
+            <Text style={styles.deleteLinkText}>{t('Delete account')}</Text>
+          </Pressable>
+        )}
+        {deleteMessage ? <Text style={styles.logoutMessage}>{deleteMessage}</Text> : null}
+      </View>
     </ScrollView>
   );
 }
@@ -599,6 +732,45 @@ const baseStyles = StyleSheet.create({
     height: 1,
     backgroundColor: '#38302A',
   },
+  moderationButton: {
+    gap: 4,
+    marginBottom: 24,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#F28C28',
+    borderRadius: 22,
+    backgroundColor: '#202020',
+  },
+  moderationButtonText: {
+    color: '#F3F0EB',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  blockedRow: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  blockedName: {
+    flex: 1,
+    color: '#F3F0EB',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  unblockButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: '#49321F',
+    borderRadius: 14,
+  },
+  unblockText: {
+    color: '#F28C28',
+    fontSize: 13,
+    fontWeight: '700',
+  },
   logoutButton: {
     minHeight: 52,
     flexDirection: 'row',
@@ -621,6 +793,58 @@ const baseStyles = StyleSheet.create({
     color: '#B84235',
     fontSize: 15,
     fontWeight: '700',
+  },
+  deleteSection: {
+    marginTop: 28,
+  },
+  deleteLink: {
+    alignSelf: 'center',
+    paddingVertical: 8,
+  },
+  deleteLinkText: {
+    color: '#B84235',
+    fontSize: 14,
+    textDecorationLine: 'underline',
+  },
+  deleteCard: {
+    gap: 10,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#63322D',
+    borderRadius: 22,
+    backgroundColor: '#2C1E1D',
+  },
+  deleteTitle: {
+    color: '#F3F0EB',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  deleteText: {
+    color: '#D2CCC4',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  deleteConfirmButton: {
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 14,
+    backgroundColor: '#B84235',
+  },
+  deleteConfirmText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  deleteCancelButton: {
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteCancelText: {
+    color: '#AAA39A',
+    fontSize: 14,
+    fontWeight: '600',
   },
   logoutMessage: {
     marginTop: 9,

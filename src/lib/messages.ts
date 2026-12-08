@@ -1,3 +1,4 @@
+import { getBlockedIds } from '@/lib/moderation';
 import { supabase } from '@/lib/supabase';
 
 export type ChatContact = {
@@ -43,7 +44,7 @@ function toDirectMessage(row: MessageRow): DirectMessage {
 }
 
 export async function getMessagingSnapshot(userId: string): Promise<ChatContact[]> {
-  const [profilesResult, messagesResult] = await Promise.all([
+  const [profilesResult, messagesResult, blockedIds] = await Promise.all([
     supabase.from('profiles').select('id, nickname').neq('id', userId).order('nickname'),
     supabase
       .from('messages')
@@ -51,6 +52,7 @@ export async function getMessagingSnapshot(userId: string): Promise<ChatContact[
       .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
       .order('created_at', { ascending: false })
       .limit(1000),
+    getBlockedIds(),
   ]);
 
   if (profilesResult.error) {
@@ -85,7 +87,8 @@ export async function getMessagingSnapshot(userId: string): Promise<ChatContact[
     }
   }
 
-  const contacts = profiles.map((profile) => ({
+  // Blocked players are not shown in the chat list (SCRUM-65).
+  const contacts = profiles.filter((profile) => !blockedIds.has(profile.id)).map((profile) => ({
     id: profile.id,
     name: profile.nickname,
     lastMessage: latestByContact.get(profile.id)?.lastMessage ?? '',
