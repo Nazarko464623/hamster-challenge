@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, Text, View } from 'react-native';
+import { SoundPressable as Pressable } from '@/components/sound-pressable';
 
 import { useThemedStyles } from '@/components/app-theme-provider';
 import { useI18n } from '@/components/language-provider';

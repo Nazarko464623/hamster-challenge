@@ -145,6 +145,15 @@ export const uk = {
   you: 'ви',
   'Unpin battle': 'Відкріпити батл',
   'Pin battle': 'Закріпити батл',
+  Notifications: 'Сповіщення',
+  'Close notifications': 'Закрити сповіщення',
+  'No notifications yet': 'Поки немає сповіщень',
+  'Battle ended': 'Батл завершено',
+  '{title} has ended.': '{title} завершено.',
+  'Your entry received likes': 'Ваша робота отримала лайки',
+  '{count} likes on your entry in {title}.': '{count} лайків на вашу роботу в батлі {title}.',
+  'You won a battle': 'Ви перемогли в батлі',
+  'You won {title}.': 'Ви перемогли в батлі {title}.',
 
   // Battle cards (SCRUM-54)
   'Media preview': 'Попередній перегляд',

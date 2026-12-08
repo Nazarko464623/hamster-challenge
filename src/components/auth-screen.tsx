@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
-  Pressable,
   Platform,
   StyleSheet,
   Text,
@@ -16,6 +15,7 @@ import {
 } from 'react-native';
 
 import { welcomeBlurTarget } from './auth-blur-target';
+import { SoundPressable as Pressable } from '@/components/sound-pressable';
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { useI18n } from '@/components/language-provider';
 import { getEmailSuggestions, hasInvalidEmailChars, isValidEmail } from '@/lib/email-domains';

@@ -45,3 +45,4 @@ example
 .env
 .vs/
 .vs/
+supabase/.temp/ 

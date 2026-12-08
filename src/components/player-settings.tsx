@@ -3,7 +3,6 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Switch,
@@ -14,6 +13,7 @@ import {
 } from 'react-native';
 
 import { deleteMyAccount } from '@/lib/account';
+import { SoundPressable as Pressable } from '@/components/sound-pressable';
 import { renameMineData } from '@/lib/battles';
 import { getBlockedPlayers, isModerator, unblockPlayer, type BlockedPlayer } from '@/lib/moderation';
 import {
