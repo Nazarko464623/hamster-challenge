@@ -28,6 +28,7 @@ import {
 } from '@/lib/battles';
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { useI18n } from '@/components/language-provider';
+import { SoundPressable as Pressable } from '@/components/sound-pressable';
 import { categoryLabel, formatBattleTime, t, type TranslationKey } from '@/lib/i18n';
 
 const categories = ['sport', 'photo', 'art', 'music', 'gaming', 'food', 'other'] as const;
