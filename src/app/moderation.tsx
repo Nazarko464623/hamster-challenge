@@ -47,6 +47,7 @@ const CONTENT_LABELS: Record<string, TranslationKey> = {
 const ACTION_LABELS: Record<string, TranslationKey> = {
   signed_up: 'signed up',
   battle_created: 'created a battle',
+  battle_ended: 'ended a battle',
   entry_submitted: 'submitted an entry',
   voted: 'voted',
   message_sent: 'sent a message to',

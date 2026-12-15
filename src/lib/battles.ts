@@ -662,6 +662,15 @@ export async function setBattleEntryVote(entryId: string, vote: BattleVoteType |
   }
 }
 
+/** SCRUM-75: the host (or a moderator) ends the battle now; the winner is counted from the current votes. */
+export async function endBattle(battleId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('end_battle', { target_battle: battleId });
+  if (error) {
+    throw error;
+  }
+  return data as string;
+}
+
 export type BattleStanding = {
   entry: UserBattleEntry;
   /** 1 for the winner(s). Equal scores share a place: 1, 1, 3, ... */

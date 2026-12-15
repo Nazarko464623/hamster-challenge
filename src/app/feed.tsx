@@ -49,6 +49,7 @@ import { getMyStatus, type PlayerStatus } from '@/lib/moderation';
 import {
   BattleClosedError,
   addBattleEntry,
+  endBattle,
   getBattleStatus,
   getBattleStatusLabel,
   getBattleTimeLeft,
@@ -478,6 +479,20 @@ export default function FeedScreen() {
     setSharedBattles((current) => current.map(updateEntries));
   };
 
+  // SCRUM-75: the host ends the battle now; the results are counted from the current votes.
+  const handleEndBattle = async (battle: UserBattle) => {
+    const endsAt = await endBattle(battle.id);
+    const markEnded = (item: UserBattle): UserBattle =>
+      item.id === battle.id ? { ...item, endsAt, status: 'ended' } : item;
+    setCreatedBattles((current) => current.map(markEnded));
+    setSharedBattles((current) => current.map(markEnded));
+    void loadBattles()
+      .then(applyBattleSnapshot)
+      .catch((error: unknown) => {
+        console.error('Failed to refresh battles:', error);
+      });
+  };
+
   const handleTogglePinnedEntry = async (entry: PinnedBattleEntry, pinned: boolean) => {
     await setPinnedBattleEntry(displayName, entry, pinned);
     setPinnedEntries((current) =>
@@ -552,6 +567,8 @@ export default function FeedScreen() {
           onJoinBattle={handleJoinBattle}
           onSetEntryVote={handleSetEntryVote}
           onToggleEntryPin={handleTogglePinnedEntry}
+          onEndBattle={handleEndBattle}
+          currentUserId={currentUserId}
           displayName={displayName}
           userAvatar={userAvatar}
         />
@@ -880,6 +897,8 @@ function HomeContent({
   onJoinBattle,
   onSetEntryVote,
   onToggleEntryPin,
+  onEndBattle,
+  currentUserId,
   displayName,
   userAvatar,
 }: {
@@ -897,6 +916,8 @@ function HomeContent({
   ) => Promise<UserBattleEntry>;
   onSetEntryVote: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
   onToggleEntryPin: (entry: PinnedBattleEntry, pinned: boolean) => Promise<void>;
+  onEndBattle: (battle: UserBattle) => Promise<void>;
+  currentUserId: string | null;
   displayName: string;
   userAvatar?: string | null;
 }) {
@@ -1152,6 +1173,9 @@ function HomeContent({
             setParticipationBattle(selectedBattle);
           }}
           onSetEntryVote={onSetEntryVote}
+          onEndBattle={
+            currentUserId && battle.ownerId === currentUserId ? onEndBattle : undefined
+          }
         />
       ))}
       </ScrollView>
@@ -1408,6 +1432,7 @@ function BattleCard({
   onToggleEntryPin,
   onPressJoin,
   onSetEntryVote,
+  onEndBattle,
 }: {
   battle: UserBattle;
   now: number;
@@ -1417,11 +1442,32 @@ function BattleCard({
   onToggleEntryPin: (entry: PinnedBattleEntry, pinned: boolean) => Promise<void>;
   onPressJoin?: (battle: UserBattle) => void;
   onSetEntryVote?: (entry: UserBattleEntry, vote: BattleVoteType) => Promise<void>;
+  /** Only for the host's own battles (SCRUM-75). */
+  onEndBattle?: (battle: UserBattle) => Promise<void>;
 }) {
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
   const [rulesExpanded, setRulesExpanded] = useState(false);
   const report = useReport();
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const [endError, setEndError] = useState<string | null>(null);
+  const handleConfirmEnd = async () => {
+    if (!onEndBattle || ending) {
+      return;
+    }
+    setEnding(true);
+    setEndError(null);
+    try {
+      await onEndBattle(battle);
+      setConfirmEnd(false);
+    } catch (error) {
+      console.error('Failed to end the battle:', error);
+      setEndError(t('Could not end the battle. Try again.'));
+    } finally {
+      setEnding(false);
+    }
+  };
 
   const stage = getBattleStatus(battle, now);
   const battleOwner =
@@ -1572,6 +1618,51 @@ function BattleCard({
         )}
 
         {stage === 'ended' && <BattleResults entries={battle.entries ?? []} />}
+
+        {stage !== 'ended' && onEndBattle ? (
+          <View style={styles.endBattleBox}>
+            {confirmEnd ? (
+              <>
+                <Text style={styles.endBattleQuestion}>
+                  {t('End the battle now? Voting closes and the winner is counted from the current votes.')}
+                </Text>
+                <View style={styles.endBattleRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Cancel')}
+                    disabled={ending}
+                    onPress={() => setConfirmEnd(false)}
+                    style={({ pressed }) => [styles.endBattleCancel, pressed && { opacity: 0.75 }]}>
+                    <Text style={styles.endBattleCancelText}>{t('Cancel')}</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Yes, end the battle')}
+                    accessibilityState={{ disabled: ending }}
+                    disabled={ending}
+                    onPress={handleConfirmEnd}
+                    style={({ pressed }) => [styles.endBattleConfirm, pressed && { opacity: 0.75 }]}>
+                    <Text style={styles.endBattleConfirmText}>
+                      {ending ? t('Ending...') : t('Yes, end the battle')}
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('End the battle {title}', { title: battle.title })}
+                onPress={() => {
+                  setEndError(null);
+                  setConfirmEnd(true);
+                }}
+                style={({ pressed }) => [styles.endBattleButton, pressed && { opacity: 0.75 }]}>
+                <Text style={styles.endBattleButtonText}>🏁 {t('End battle')}</Text>
+              </Pressable>
+            )}
+            {endError ? <Text style={styles.endBattleError}>{endError}</Text> : null}
+          </View>
+        ) : null}
 
         <View style={styles.battleFooter}>
           <View style={styles.battleFooterStats}>
@@ -4223,6 +4314,63 @@ const baseStyles = StyleSheet.create({
     color: '#F3F0EB',
     fontSize: 15,
     fontWeight: '600',
+  },
+  endBattleBox: {
+    marginTop: 12,
+    gap: 8,
+  },
+  endBattleButton: {
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#5A3A22',
+    backgroundColor: '#241A12',
+  },
+  endBattleButtonText: {
+    color: '#F28C28',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  endBattleQuestion: {
+    color: '#D8D2CA',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  endBattleRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  endBattleCancel: {
+    flex: 1,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 20,
+    backgroundColor: '#3A3530',
+  },
+  endBattleCancelText: {
+    color: '#F3F0EB',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  endBattleConfirm: {
+    flex: 1,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 20,
+    backgroundColor: '#F28C28',
+  },
+  endBattleConfirmText: {
+    color: '#171717',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  endBattleError: {
+    color: '#FF8A80',
+    fontSize: 12,
   },
   battleFooter: {
     flexDirection: 'row',
