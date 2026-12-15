@@ -205,7 +205,16 @@ export default function CreateScreen() {
           accessibilityRole="button"
           onPress={() => router.back()}
           style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
-          <Text style={styles.backText}>‹</Text>
+          <Svg width={24} height={24} viewBox="0 0 24 24">
+            <Path
+              d="M14.5 6L8.5 12L14.5 18"
+              fill="none"
+              stroke={themeColor('#F3F0EB', mode)}
+              strokeWidth={2.2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </Svg>
         </Pressable>
 
         <Text style={styles.screenTitle}>{t('Creating Battle')}</Text>
@@ -300,9 +309,9 @@ export default function CreateScreen() {
                 setDurationMinutes(option.minutes);
               }
             }}
-            minimumTrackTintColor="#F28C28"
-            maximumTrackTintColor="#3A3530"
-            thumbTintColor="#F28C28"
+            minimumTrackTintColor={themeColor('#F28C28', mode)}
+            maximumTrackTintColor={mode === 'light' ? '#C7DFEF' : '#3A3530'}
+            thumbTintColor={themeColor('#F28C28', mode)}
           />
           <View style={styles.durationRangeLabels}>
             <Text style={styles.durationRangeLabel}>
@@ -562,12 +571,6 @@ const baseStyles = StyleSheet.create({
     shadowOpacity: 0.12,
     shadowRadius: 6,
     elevation: 3,
-  },
-  backText: {
-    marginTop: -4,
-    color: '#F3F0EB',
-    fontSize: 44,
-    fontWeight: '300',
   },
   screenTitle: {
     marginTop: 16,

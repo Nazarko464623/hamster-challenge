@@ -60,6 +60,7 @@ const lightColors: Record<string, string> = {
   '#49321F': '#C7DFEF',
   '#D2CCC4': '#718596',
   '#332416': '#E4F2FB',
+  '#2A2118': '#EAF5FB',
   '#2C1E1D': '#FFF5F2',
   '#63322D': '#F0C7BD',
   '#F3F0EB': '#172B3A',
@@ -99,6 +100,11 @@ const lightColors: Record<string, string> = {
   '#969696': '#788C9B',
   '#9F9F9F': '#8A9CAA',
   '#A8A8A8': '#8A9CAA',
+  '#5CC27A': '#1F8A4C',
+  '#FF9B86': '#B84235',
+  '#FF8A80': '#B84235',
+  '#D47A62': '#B84235',
+  '#E07A6A': '#B84235',
 };
 
 const lightBackgroundColors: Record<string, string> = {
@@ -111,6 +117,9 @@ const lightBackgroundColors: Record<string, string> = {
   '#3A2919': '#E4F2FB',
   '#3A3530': '#E5F0F7',
   '#332416': '#E4F2FB',
+  '#2A2118': '#EAF5FB',
+  '#FFE6C7': '#E4F2FB',
+  '#5CC27A': '#1F8A4C',
   '#202020': '#F4F9FD',
   '#252525': '#F1F8FD',
   '#39332D': '#EDF6FC',

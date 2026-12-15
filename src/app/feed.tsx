@@ -25,7 +25,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 
 import { PlayerSettings } from '@/components/player-settings';
 import {
@@ -174,6 +174,34 @@ function getBattleNotifications(battles: UserBattle[]): BattleNotification[] {
       return notifications;
     })
     .slice(0, 12);
+}
+
+const POINTS_MILESTONES = [25, 50, 100, 250, 500, 1000];
+
+function getBattlePointsScale(points: number) {
+  const safePoints = Math.max(0, points);
+  let min = 0;
+  let max = POINTS_MILESTONES[POINTS_MILESTONES.length - 1];
+
+  const milestoneIndex = POINTS_MILESTONES.findIndex((milestone) => safePoints < milestone);
+  if (milestoneIndex === 0) {
+    min = 0;
+    max = POINTS_MILESTONES[0];
+  } else if (milestoneIndex > 0) {
+    min = POINTS_MILESTONES[milestoneIndex - 1];
+    max = POINTS_MILESTONES[milestoneIndex];
+  } else {
+    const step = 500;
+    min = Math.floor(safePoints / step) * step;
+    max = min + step;
+  }
+
+  const span = Math.max(1, max - min);
+  const rawPercent = ((safePoints - min) / span) * 100;
+  const progressPercent =
+    safePoints <= min ? 0 : Math.min(100, Math.max(4, Math.round(rawPercent)));
+
+  return { min, max, progressPercent };
 }
 
 export default function FeedScreen() {
@@ -1618,7 +1646,12 @@ function BattleCard({
                 </View>
               </View>
             </View>
-            <Text numberOfLines={1} style={styles.battleHeroTime}>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.battleHeroTime,
+                mode === 'light' && styles.battleHeroTimeLight,
+              ]}>
               {timeSummary}
             </Text>
           </View>
@@ -2799,6 +2832,7 @@ function ProfileContent({
   const styles = useThemedStyles(baseStyles);
   const { mode } = useAppTheme();
   const [showAvatarMenu, setShowAvatarMenu] = useState(false);
+  const [showPointsHint, setShowPointsHint] = useState(false);
   const [profileStats, setProfileStats] = useState<{
     userId: string;
     stats?: PlayerBattleStats;
@@ -2891,6 +2925,13 @@ function ProfileContent({
     },
   ];
   const unlockedAchievements = achievements.filter((achievement) => achievement.unlocked).length;
+  const points = stats?.points ?? 0;
+  const pointsScale = getBattlePointsScale(points);
+  const helpIconColor = showPointsHint
+    ? mode === 'light'
+      ? '#FFFFFF'
+      : '#171717'
+    : themeColor('#F5A047', mode);
 
   const handleAvatarPress = () => {
     if (userAvatar) {
@@ -2940,12 +2981,65 @@ function ProfileContent({
 
       <View style={styles.levelCard}>
         <View style={styles.levelHeader}>
-          <Text style={styles.levelTitle}>{t('Battle points')}</Text>
-          <Text style={styles.profilePoints}>{formatPoints(stats?.points ?? 0)}</Text>
+          <View style={styles.levelTitleRow}>
+            <Text style={styles.levelTitle}>{t('Battle points')}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('How battle points work')}
+              accessibilityState={{ expanded: showPointsHint }}
+              hitSlop={8}
+              onPress={() => setShowPointsHint((current) => !current)}
+              style={({ pressed }) => [
+                styles.levelHelpButton,
+                showPointsHint && styles.levelHelpButtonActive,
+                pressed && { opacity: 0.75 },
+              ]}>
+              <Svg width={13} height={13} viewBox="0 0 24 24">
+                <Path
+                  d="M9.2 9.1C9.2 7.35 10.45 6.1 12 6.1C13.55 6.1 14.8 7.3 14.8 8.75C14.8 10 13.9 10.75 13 11.4C12.25 11.95 12 12.5 12 13.55V14.2"
+                  fill="none"
+                  stroke={helpIconColor}
+                  strokeWidth={2.4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <Circle cx="12" cy="18" r="1.4" fill={helpIconColor} />
+              </Svg>
+            </Pressable>
+          </View>
+          <Text style={styles.profilePoints}>{formatPoints(points)}</Text>
         </View>
-        <Text style={styles.levelDescription}>
-          {t('+3 for a win · +1 when an entry gets a like · −1 for last place')}
-        </Text>
+        <View
+          accessibilityRole="progressbar"
+          accessibilityLabel={t('Battle points')}
+          accessibilityValue={{
+            min: pointsScale.min,
+            max: pointsScale.max,
+            now: Math.max(pointsScale.min, Math.min(pointsScale.max, points)),
+          }}
+          style={styles.progressTrack}>
+          {pointsScale.progressPercent > 0 ? (
+            <View
+              style={[
+                styles.progressFill,
+                { width: `${pointsScale.progressPercent}%` },
+              ]}
+            />
+          ) : null}
+        </View>
+        <View style={styles.levelScaleRow}>
+          <Text style={styles.levelScaleLabel}>{pointsScale.min}</Text>
+          <Text style={styles.levelScaleGoal}>
+            {t('Goal: {target}', { target: formatPoints(pointsScale.max) })}
+          </Text>
+        </View>
+        {showPointsHint ? (
+          <View style={styles.pointsHintBox}>
+            <Text style={styles.levelDescription}>
+              {t('+3 for a win · +1 when an entry gets a like · −1 for last place')}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.statsRow}>
@@ -3338,10 +3432,30 @@ const baseStyles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 12,
   },
+  levelTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   levelTitle: {
     color: '#F28C28',
     fontSize: 19,
     fontWeight: '600',
+  },
+  levelHelpButton: {
+    width: 24,
+    height: 24,
+    marginTop: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#49321F',
+    backgroundColor: '#222222',
+  },
+  levelHelpButtonActive: {
+    borderColor: '#F28C28',
+    backgroundColor: '#F28C28',
   },
   profilePoints: {
     color: '#F3F0EB',
@@ -3367,18 +3481,43 @@ const baseStyles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#F28C28',
     borderRadius: 12,
-    backgroundColor: '#171717',
+    backgroundColor: '#222222',
   },
   progressFill: {
-    width: '69%',
     height: '100%',
     borderRadius: 10,
     backgroundColor: '#F28C28',
   },
-  levelDescription: {
-    marginTop: 12,
+  levelScaleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  levelScaleLabel: {
+    color: '#AAA39A',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  levelScaleGoal: {
     color: '#F5A047',
     fontSize: 12,
+    fontWeight: '600',
+  },
+  pointsHintBox: {
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#49321F',
+    borderRadius: 16,
+    backgroundColor: '#222222',
+  },
+  levelDescription: {
+    marginTop: 0,
+    color: '#F5A047',
+    fontSize: 12,
+    lineHeight: 17,
   },
   statsRow: {
     flexDirection: 'row',
@@ -4062,6 +4201,11 @@ const baseStyles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '500',
   },
+  battleHeroTimeLight: {
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    borderWidth: 1,
+    borderColor: '#C7DFEF',
+  },
   battleAuthorAvatarRing: {
     zIndex: 2,
     borderRadius: 19,
@@ -4179,6 +4323,8 @@ const baseStyles = StyleSheet.create({
   resultsSection: {
     marginTop: 14,
     padding: 12,
+    borderWidth: 1,
+    borderColor: '#38302A',
     borderRadius: 18,
     backgroundColor: '#2A2118',
   },

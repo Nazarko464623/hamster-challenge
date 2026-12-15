@@ -448,6 +448,8 @@ export const uk = {
   '{count} likes on your entry in {title}.': '{count} вподобань для вашої роботи в батлі «{title}».',
   'You won a battle': 'Ви перемогли в батлі',
   'You won {title}.': 'Ви перемогли в батлі «{title}».',
+  'How battle points work': 'Як нараховуються бали',
+  'Goal: {target}': 'Ціль: {target}',
 } as const satisfies Record<string, string>;
 
 export type TranslationKey = keyof typeof uk;

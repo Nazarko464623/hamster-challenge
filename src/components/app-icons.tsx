@@ -20,6 +20,7 @@ export const APP_ICONS = {
   warning: { ios: 'exclamationmark.triangle.fill', android: 'warning', web: 'warning' },
   ban: { ios: 'nosign', android: 'block', web: 'block' },
   bolt: { ios: 'bolt.fill', android: 'bolt', web: 'bolt' },
+  help: { ios: 'questionmark', android: 'question_mark', web: 'question_mark' },
 } as const satisfies Record<string, AppSymbol>;
 
 const CATEGORY_SYMBOLS: Record<string, AppSymbol> = {
