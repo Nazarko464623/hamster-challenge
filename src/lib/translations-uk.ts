@@ -439,6 +439,15 @@ export const uk = {
   'Create battle': 'Створити батл',
   'Battle duration': 'Тривалість батлу',
   'Creating…': 'Створюємо…',
+  Notifications: 'Сповіщення',
+  'Close notifications': 'Закрити сповіщення',
+  'No notifications yet': 'Поки що немає сповіщень',
+  'Battle ended': 'Батл завершено',
+  '{title} has ended.': 'Батл «{title}» завершився.',
+  'Your entry received likes': 'Ваша робота отримала вподобання',
+  '{count} likes on your entry in {title}.': '{count} вподобань для вашої роботи в батлі «{title}».',
+  'You won a battle': 'Ви перемогли в батлі',
+  'You won {title}.': 'Ви перемогли в батлі «{title}».',
 } as const satisfies Record<string, string>;
 
 export type TranslationKey = keyof typeof uk;

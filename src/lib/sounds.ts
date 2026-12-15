@@ -22,7 +22,7 @@ function prepareAudioMode() {
     audioModeReady = setAudioModeAsync({
       playsInSilentMode: true,
       interruptionMode: 'duckOthers',
-    }).catch((error) => {
+    }).catch((error: unknown) => {
       audioModeReady = null;
       throw error;
     });

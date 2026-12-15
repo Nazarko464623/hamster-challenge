@@ -15,6 +15,9 @@ import {
 } from 'react-native';
 
 import { welcomeBlurTarget } from './auth-blur-target';
+import { SymbolView } from 'expo-symbols';
+
+import { APP_ICONS } from '@/components/app-icons';
 import { SoundPressable as Pressable } from '@/components/sound-pressable';
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { useI18n } from '@/components/language-provider';
@@ -417,7 +420,13 @@ export function AuthScreen({ mode }: AuthScreenProps) {
                     acceptedTerms && styles.checkboxChecked,
                     validationErrors.terms && styles.checkboxError,
                   ]}>
-                  {acceptedTerms ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                  {acceptedTerms ? (
+                    <SymbolView
+                      name={APP_ICONS.check}
+                      size={13}
+                      tintColor={themeMode === 'light' ? '#FFFFFF' : '#171717'}
+                    />
+                  ) : null}
                 </Pressable>
                 <Text style={[styles.consentText, validationErrors.terms && styles.consentTextError]}>
                   {t('I agree to the')}{' '}
@@ -637,12 +646,6 @@ const baseStyles = StyleSheet.create({
   },
   checkboxError: {
     borderColor: '#D47A62',
-  },
-  checkboxMark: {
-    marginTop: -1,
-    color: '#171717',
-    fontSize: 14,
-    fontWeight: '800',
   },
   consentText: {
     flex: 1,

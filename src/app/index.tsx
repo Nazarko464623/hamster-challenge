@@ -2,11 +2,13 @@ import { BlurTargetView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { SymbolView } from 'expo-symbols';
 import { useEffect } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { APP_ICONS } from '@/components/app-icons';
 import { welcomeBlurTarget } from '@/components/auth-blur-target';
-import { useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
+import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { LanguagePicker } from '@/components/language-picker';
 import { useI18n } from '@/components/language-provider';
 import { LANGUAGES } from '@/lib/i18n';
@@ -87,8 +89,13 @@ export default function WelcomeScreen() {
           hitSlop={8}
           onPress={() => chooseLanguage(otherLanguage.id)}
           style={({ pressed }) => [styles.languageSwitch, pressed && styles.languageSwitchPressed]}>
+          <SymbolView
+            name={APP_ICONS.globe}
+            size={15}
+            tintColor={themeColor('#F3F0EB', mode)}
+          />
           <Text style={styles.languageSwitchText}>
-            {otherLanguage.flag} {otherLanguage.id === 'uk' ? 'UA' : 'EN'}
+            {otherLanguage.code}
           </Text>
         </Pressable>
       ) : null}
@@ -240,6 +247,9 @@ const baseStyles = StyleSheet.create({
     position: 'absolute',
     top: 48,
     right: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderWidth: 1,

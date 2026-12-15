@@ -702,14 +702,14 @@ export function getBattleWinners(entries: UserBattleEntry[] = []): UserBattleEnt
 
 function categoryIcon(category: string) {
   const icons: Record<string, string> = {
-    Sport: '🏀',
-    Sports: '🏀',
-    Photo: '📷',
-    Art: '🎨',
-    Music: '🎵',
-    Gaming: '🎮',
-    Food: '🍔',
-    Other: '✨',
+    Sport: 'sport',
+    Sports: 'sport',
+    Photo: 'photo',
+    Art: 'art',
+    Music: 'music',
+    Gaming: 'gaming',
+    Food: 'food',
+    Other: 'other',
   };
-  return icons[category] ?? '✨';
+  return icons[category] ?? 'other';
 }

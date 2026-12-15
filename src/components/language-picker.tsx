@@ -34,7 +34,9 @@ export function LanguagePicker({ value, onChange, disabled, large, style }: Lang
               selected && styles.selectedOption,
               pressed && styles.pressed,
             ]}>
-            <Text style={large ? styles.largeFlag : styles.flag}>{language.flag}</Text>
+            <View style={[styles.codeBadge, large && styles.largeCodeBadge]}>
+              <Text style={[styles.codeText, large && styles.largeCodeText]}>{language.code}</Text>
+            </View>
             <Text
               style={[
                 styles.optionText,
@@ -85,11 +87,31 @@ const baseStyles = StyleSheet.create({
   pressed: {
     opacity: 0.7,
   },
-  flag: {
-    fontSize: 18,
+  codeBadge: {
+    minWidth: 32,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: '#49321F',
+    backgroundColor: '#171717',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  largeFlag: {
-    fontSize: 22,
+  largeCodeBadge: {
+    minWidth: 38,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 11,
+  },
+  codeText: {
+    color: '#F5A047',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  largeCodeText: {
+    fontSize: 13,
   },
   optionText: {
     color: '#F3F0EB',

@@ -7,7 +7,10 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
+import { SymbolView } from 'expo-symbols';
 import { Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { APP_ICONS } from '@/components/app-icons';
 import { SoundPressable as Pressable } from '@/components/sound-pressable';
 
 import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
@@ -210,7 +213,13 @@ export function ReportSheet({ target, subjects, onClose, onBlocked, onReported }
                     onPress={() => setAlsoBlock((value) => !value)}
                     style={styles.blockRow}>
                     <View style={[styles.checkbox, alsoBlock && styles.checkboxChecked]}>
-                      {alsoBlock ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                      {alsoBlock ? (
+                        <SymbolView
+                          name={APP_ICONS.check}
+                          size={13}
+                          tintColor={mode === 'light' ? '#FFFFFF' : '#171717'}
+                        />
+                      ) : null}
                     </View>
                     <Text style={styles.blockText}>
                       {t('Also block {name}: you will not see them and they cannot message you', {
@@ -285,6 +294,7 @@ export function ReportButton({
   onMedia?: boolean;
 }) {
   const styles = useThemedStyles(baseStyles);
+  const { mode } = useAppTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -292,7 +302,11 @@ export function ReportButton({
       hitSlop={8}
       onPress={onPress}
       style={({ pressed }) => [styles.flagButton, onMedia && styles.flagOnMedia, pressed && styles.pressed]}>
-      <Text style={styles.flagText}>⚑</Text>
+      <SymbolView
+        name={APP_ICONS.flag}
+        size={14}
+        tintColor={onMedia ? '#FFFFFF' : themeColor('#999999', mode)}
+      />
     </Pressable>
   );
 }
@@ -435,12 +449,6 @@ const baseStyles = StyleSheet.create({
     borderColor: '#F28C28',
     backgroundColor: '#F28C28',
   },
-  checkboxMark: {
-    marginTop: -1,
-    color: '#171717',
-    fontSize: 14,
-    fontWeight: '800',
-  },
   blockText: {
     flex: 1,
     color: '#D2CCC4',
@@ -484,10 +492,6 @@ const baseStyles = StyleSheet.create({
     height: 34,
     borderRadius: 17,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
-  },
-  flagText: {
-    color: '#999999',
-    fontSize: 16,
   },
   pressed: {
     opacity: 0.7,

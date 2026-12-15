@@ -12,6 +12,7 @@ import {
   type SwitchProps,
 } from 'react-native';
 
+import { APP_ICONS } from '@/components/app-icons';
 import { deleteMyAccount } from '@/lib/account';
 import { SoundPressable as Pressable } from '@/components/sound-pressable';
 import { renameMineData } from '@/lib/battles';
@@ -462,7 +463,10 @@ export function PlayerSettings({
           accessibilityLabel={t('Moderation')}
           onPress={() => router.push('/moderation')}
           style={({ pressed }) => [styles.moderationButton, pressed && styles.pressed]}>
-          <Text style={styles.moderationButtonText}>🛡 {t('Moderation')}</Text>
+          <View style={styles.moderationTitleRow}>
+            <SymbolView name={APP_ICONS.shield} size={18} tintColor={themeColor('#F28C28', mode)} />
+            <Text style={styles.moderationButtonText}>{t('Moderation')}</Text>
+          </View>
           <Text style={styles.preferenceDescription}>{t('Reports, activity log and bans')}</Text>
         </Pressable>
       ) : null}
@@ -740,6 +744,11 @@ const baseStyles = StyleSheet.create({
     borderColor: '#F28C28',
     borderRadius: 22,
     backgroundColor: '#202020',
+  },
+  moderationTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   moderationButtonText: {
     color: '#F3F0EB',
