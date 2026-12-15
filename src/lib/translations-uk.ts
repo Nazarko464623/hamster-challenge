@@ -300,6 +300,15 @@ export const uk = {
     'Будь ласка, дотримуйтеся правил спільноти. Наступного разу акаунт можуть заблокувати.',
   'I understand': 'Зрозуміло',
 
+  // End battle (SCRUM-75)
+  'End battle': 'Завершити батл',
+  'End the battle {title}': 'Завершити батл {title}',
+  'End the battle now? Voting closes and the winner is counted from the current votes.':
+    'Завершити батл зараз? Голосування закриється, а переможця визначать за поточними голосами.',
+  'Yes, end the battle': 'Так, завершити',
+  'Ending...': 'Завершуємо...',
+  'Could not end the battle. Try again.': 'Не вдалося завершити батл. Спробуйте ще раз.',
+  'ended a battle': 'завершив батл',
   // Messages
   'Could not load messages. Check your connection and try again.':
     'Не вдалося завантажити повідомлення. Перевірте з’єднання і спробуйте ще раз.',
