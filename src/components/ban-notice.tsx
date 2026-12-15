@@ -1,9 +1,11 @@
 import { router } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
 import { Modal, StyleSheet, Text, View } from 'react-native';
-import { SoundPressable as Pressable } from '@/components/sound-pressable';
 
-import { useThemedStyles } from '@/components/app-theme-provider';
+import { APP_ICONS } from '@/components/app-icons';
+import { SoundPressable as Pressable } from '@/components/sound-pressable';
+import { themeColor, useAppTheme, useThemedStyles } from '@/components/app-theme-provider';
 import { useI18n } from '@/components/language-provider';
 import { getLocale } from '@/lib/i18n';
 import { acknowledgeWarning, type PlayerStatus } from '@/lib/moderation';
@@ -23,12 +25,15 @@ function formatDate(value: string) {
 /** Full screen instead of the app while the player is banned. */
 export function BanNotice({ ban }: { ban: NonNullable<PlayerStatus['ban']> }) {
   const styles = useThemedStyles(baseStyles);
+  const { mode } = useAppTheme();
   const { t } = useI18n();
   const [leaving, setLeaving] = useState(false);
 
   return (
     <View style={styles.banScreen}>
-      <Text style={styles.banIcon}>⛔</Text>
+      <View style={styles.banIcon}>
+        <SymbolView name={APP_ICONS.ban} size={44} tintColor={themeColor('#B84235', mode)} />
+      </View>
       <Text accessibilityRole="header" style={styles.banTitle}>
         {t('Your account is blocked')}
       </Text>
@@ -68,6 +73,7 @@ export function WarningNotice({
   onSeen: (id: string) => void;
 }) {
   const styles = useThemedStyles(baseStyles);
+  const { mode } = useAppTheme();
   const { t } = useI18n();
   const warning = warnings[0];
 
@@ -75,7 +81,9 @@ export function WarningNotice({
     <Modal animationType="fade" transparent visible={Boolean(warning)} onRequestClose={() => {}}>
       <View style={styles.overlay}>
         <View style={styles.sheet}>
-          <Text style={styles.banIcon}>⚠️</Text>
+          <View style={styles.banIcon}>
+            <SymbolView name={APP_ICONS.warning} size={42} tintColor={themeColor('#F28C28', mode)} />
+          </View>
           <Text style={styles.banTitle}>{t('Warning from a moderator')}</Text>
           {warning ? <Text style={styles.reasonText}>{warning.reason}</Text> : null}
           <Text style={styles.banHint}>
@@ -108,8 +116,11 @@ const baseStyles = StyleSheet.create({
     backgroundColor: '#171717',
   },
   banIcon: {
-    fontSize: 44,
-    textAlign: 'center',
+    alignSelf: 'center',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 52,
+    height: 52,
   },
   banTitle: {
     color: '#F3F0EB',
